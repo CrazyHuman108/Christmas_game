@@ -693,6 +693,7 @@ h3{font-size:22px}
         <p class="kicker">That's a wrap</p>
         <h1>See you next Christmas</h1>
         <p class="lede" style="margin-inline:auto">Thanks for decking the room. The session is closed.</p>
+        <button class="btn btn-primary btn-lg" type="button" id="goHomeBtn" style="margin-top:24px">Go to home</button>
       </div>
     </div>
   </section>
@@ -2035,7 +2036,16 @@ async function loadResults(admin, host = $('#resultsBody')) {
 }
 
 /* ---------------- ENDED ---------------- */
-ENTER.ended = () => { localStorage.removeItem(TOKEN_KEY); clearTimeout(S.pollTimer); };
+ENTER.ended = () => {
+  localStorage.removeItem(TOKEN_KEY);
+  clearTimeout(S.pollTimer);
+  $('#goHomeBtn').onclick = () => {
+    localStorage.removeItem(TOKEN_KEY);
+    clearTimeout(S.pollTimer);
+    showLogin();
+    updateHud();
+  };
+};
 
 /* ---------------- ADMIN ---------------- */
 let adminStartArmed = false, adminEndArmed = false, adminRestartArmed = false, adminCodesOpen = false, adminRenderedPhase = null;
