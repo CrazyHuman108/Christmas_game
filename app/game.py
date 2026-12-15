@@ -330,6 +330,18 @@ def _room_for_participant(cursor: Any, participant_id: int) -> tuple[Any, ...] |
     return cursor.fetchone()
 
 
+def _clear_session_data(cursor: Any) -> None:
+    cursor.execute(
+        """
+        DELETE FROM public.votes;
+        DELETE FROM public.inventory_items;
+        DELETE FROM public.rooms;
+        DELETE FROM public.challenge_attempts;
+        DELETE FROM public.game_purchase_keys;
+        """
+    )
+
+
 def _layout(cursor: Any, room_id: uuid.UUID) -> list[dict[str, Any]]:
     cursor.execute(
         """
@@ -1345,15 +1357,7 @@ def admin_start(
             phase = _sync_game_phase(cursor)
             if phase != "lobby":
                 raise HTTPException(status_code=409, detail="The game has already started.")
-            cursor.execute(
-                """
-                DELETE FROM public.votes;
-                DELETE FROM public.inventory_items;
-                DELETE FROM public.rooms;
-                DELETE FROM public.challenge_attempts;
-                DELETE FROM public.game_purchase_keys;
-                """
-            )
+            _clear_session_data(cursor)
             cursor.execute(
                 """
                 SELECT participant_id, join_number
@@ -1425,13 +1429,9 @@ def admin_end_session(
     _admin_token(authorization)
     with connect_database() as connection:
         with connection.cursor() as cursor:
+            _clear_session_data(cursor)
             cursor.execute(
                 """
-                DELETE FROM public.votes;
-                DELETE FROM public.inventory_items;
-                DELETE FROM public.rooms;
-                DELETE FROM public.challenge_attempts;
-                DELETE FROM public.game_purchase_keys;
                 UPDATE public.participants_info
                 SET display_name = NULL, section = NULL, avatar_id = NULL,
                     join_number = NULL, wallet = NULL, session_token_hash = NULL,
@@ -1453,13 +1453,9 @@ def admin_restart(
     with connect_database() as connection:
         with connection.cursor() as cursor:
             _require_phase(cursor, {"ended"})
+            _clear_session_data(cursor)
             cursor.execute(
                 """
-                DELETE FROM public.votes;
-                DELETE FROM public.inventory_items;
-                DELETE FROM public.rooms;
-                DELETE FROM public.challenge_attempts;
-                DELETE FROM public.game_purchase_keys;
                 UPDATE public.game_state
                 SET phase = 'lobby', started_at = NULL,
                     countdown_ends_at = NULL, voting_ended_at = NULL
