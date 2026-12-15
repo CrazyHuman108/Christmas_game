@@ -11,17 +11,16 @@ from datetime import datetime
 from email.message import EmailMessage
 from pathlib import Path
 
-import psycopg2
 import uvicorn
+import psycopg2
 from psycopg2 import errors
-from psycopg2.extensions import connection as PsycopgConnection
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.concurrency import run_in_threadpool
 from dotenv import load_dotenv
 
-from .config import database_url
+from .config import connect_database
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -29,7 +28,6 @@ INDEX_FILE = PROJECT_ROOT / "templates" / "index.html"
 SANTA_FILE = PROJECT_ROOT / "templates" / "santa.html"
 GAME_FILE = PROJECT_ROOT / "templates" / "game.html"
 load_dotenv(PROJECT_ROOT / ".env", override=False)
-DATABASE_URL = database_url()
 PASS_KEY_MIN = 10_000
 PASS_KEY_MAX = 32_767
 RECOVERY_CODE_LENGTH = 8
@@ -70,10 +68,6 @@ class PasskeyRecoveryVerify(PasskeyRecoveryRequest):
 
 class RecoveryRateLimit(Exception):
     pass
-
-
-def connect_database() -> PsycopgConnection:
-    return psycopg2.connect(DATABASE_URL)
 
 
 def initialize_database() -> None:

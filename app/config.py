@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 from urllib.parse import quote
 
+import psycopg2
 from dotenv import load_dotenv
 
 
@@ -27,3 +28,14 @@ def database_url() -> str:
         f"postgresql://{quote(user, safe='')}:{encoded_password}"
         f"@{host}:{port}/{quote(database, safe='')}?sslmode=require"
     )
+
+
+def connect_database() -> psycopg2.extensions.connection:
+    primary_url = database_url()
+    try:
+        return psycopg2.connect(primary_url, connect_timeout=5)
+    except psycopg2.OperationalError:
+        fallback_url = os.getenv("LOCAL_DATABASE_URL")
+        if not fallback_url:
+            raise
+        return psycopg2.connect(fallback_url, connect_timeout=5)

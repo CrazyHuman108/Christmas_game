@@ -7,18 +7,16 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-import psycopg2
-from fastapi import APIRouter, Header, HTTPException, Query
+from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from psycopg2 import errors
 from psycopg2.extras import Json
 
-from .config import database_url
+from .config import connect_database
 from .challenges import CHALLENGES
 
 
-DATABASE_URL = database_url()
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "2580")
 ADMIN_SECRET = os.getenv(
     "ADMIN_SESSION_SECRET",
@@ -169,10 +167,6 @@ class AdminRemoveRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     join_number: int = Field(ge=1)
-
-
-def connect_database() -> psycopg2.extensions.connection:
-    return psycopg2.connect(DATABASE_URL)
 
 
 def _iso(value: datetime | None) -> str | None:

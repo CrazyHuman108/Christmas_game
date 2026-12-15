@@ -17,6 +17,7 @@ cp .env.example .env
 ```
 
 Use the Supabase **Session pooler** URL in `DATABASE_URL`. Never commit `.env`.
+For local development, `LOCAL_DATABASE_URL=postgresql:///participants` allows the app to start when the Supabase host is unreachable. Remove that variable in production so failures remain visible.
 
 ## Run
 
