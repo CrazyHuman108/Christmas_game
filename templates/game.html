@@ -1,0 +1,2228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Deck the Room · Christmas Room Championship</title>
+<meta name="description" content="Deck the Room: the live classroom Christmas room-decorating championship. Earn Ginger Bells, decorate your room, and vote blind.">
+<meta name="theme-color" content="#121d33">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='36' r='22' fill='%23c23f34'/%3E%3Crect x='26' y='8' width='12' height='9' rx='2' fill='%23ffcf7f'/%3E%3Cpath d='M18 30 Q32 22 46 30' stroke='%23f6eedd' stroke-width='4' fill='none'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Figtree:wght@400;600;700&family=Young+Serif&display=swap" rel="stylesheet">
+<!--
+  DECK THE ROOM · GAME CLIENT (served at /game)
+  ------------------------------------------------------------------
+  This page is a DISPLAY ONLY. Every number that matters (timer, phase,
+  wallet, layout, answered challenges, votes) comes from the server.
+  The browser keeps exactly two things in localStorage:
+    dtr.session  participant session token (spec section 7, refresh-proof session)
+    dtr.admin    admin session token
+  Integration hooks: see the API_CONTRACT comment at the top of the script.
+-->
+<style>
+:root{
+  --canvas:#121d33; --sky-top:#0b1529; --night-2:#1a2745;
+  --paper:#f6eedd; --paper-2:#efe3c9; --ink:#1f2438; --ink-soft:#5a5240;
+  --text:#f3ecdd; --text-2:#b4bfd4; --line:#7488ad; --line-strong:#9db0d1;
+  --accent:#c23f34; --accent-hi:#d84d41; --gold:#ffcf7f; --gold-2:#e8b45a;
+  --pine:#2f7a52; --pine-2:#1f5a3c; --ok:#5fd08e; --warn:#ffb648; --danger:#ff6a5c;
+  --r:18px; --shadow:0 18px 50px -18px rgba(3,8,20,.75);
+  --display:'Young Serif', Georgia, serif;
+  --body:'Figtree', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono:'Courier Prime', ui-monospace, monospace;
+  --ease:cubic-bezier(.22,.8,.24,1);
+}
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{background:var(--canvas);color:var(--text);font:400 16px/1.5 var(--body);-webkit-font-smoothing:antialiased;overflow-x:hidden}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+[hidden]{display:none!important}
+.skip{position:absolute;left:12px;top:-60px;background:var(--paper);color:var(--ink);padding:10px 14px;border-radius:10px;z-index:100;transition:top .2s}
+.skip:focus{top:12px}
+:focus-visible{outline:3px solid var(--gold);outline-offset:3px;border-radius:8px}
+.sr{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* ---------- one environment: night sky, aurora drift, snowfall ---------- */
+.env{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;
+  background:radial-gradient(120% 80% at 50% 0%, #1d2d52 0%, var(--canvas) 55%, #0d1526 100%)}
+.aurora{position:absolute;inset:-30%;opacity:.55;filter:blur(40px);
+  background:radial-gradient(40% 30% at 30% 30%, rgba(76,170,140,.28), transparent 70%),
+             radial-gradient(35% 25% at 70% 20%, rgba(120,110,210,.22), transparent 70%),
+             radial-gradient(30% 25% at 55% 70%, rgba(194,63,52,.12), transparent 70%);
+  animation:drift 90s ease-in-out infinite alternate}
+@keyframes drift{from{transform:translate3d(-4%,-2%,0) rotate(0)}to{transform:translate3d(4%,3%,0) rotate(8deg)}}
+#snow{position:absolute;inset:0;width:100%;height:100%}
+.hills{position:absolute;left:0;right:0;bottom:-2px;height:22vh;min-height:120px}
+
+/* ---------- top bar ---------- */
+.topbar{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:14px;justify-content:space-between;
+  padding:12px clamp(12px,3vw,28px);background:linear-gradient(180deg,rgba(11,21,41,.92),rgba(11,21,41,.7));backdrop-filter:blur(10px);
+  border-bottom:1px solid rgba(157,176,209,.18)}
+.brand{display:flex;align-items:center;gap:10px;font-family:var(--display);font-size:clamp(17px,2.2vw,22px);letter-spacing:.2px;white-space:nowrap}
+.brand svg{width:30px;height:30px;flex:none}
+.hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.chip{font:700 12px/1 var(--mono);letter-spacing:.12em;text-transform:lowercase;padding:8px 12px;border-radius:999px;border:1.5px solid var(--line-strong);color:var(--text);white-space:nowrap}
+.chip.live{background:var(--pine);border-color:var(--pine);color:#fff}
+.clock{font:700 18px/1 var(--mono);padding:7px 12px;border-radius:12px;background:rgba(255,255,255,.07);border:1.5px solid rgba(157,176,209,.35);min-width:76px;text-align:center;font-variant-numeric:tabular-nums;transition:color .3s,border-color .3s,background .3s}
+.clock.warn{color:var(--warn);border-color:var(--warn)}
+.clock.danger{color:#fff;background:#a8231b;border-color:var(--danger);animation:pulse 1s ease-in-out infinite}
+@keyframes pulse{50%{transform:scale(1.06)}}
+.wallet{display:inline-flex;align-items:baseline;gap:6px;padding:7px 12px;border-radius:12px;background:rgba(255,207,127,.12);border:1.5px solid rgba(255,207,127,.45);color:var(--gold);white-space:nowrap}
+.wallet svg{width:16px;height:16px;align-self:center}
+.wallet b{font:700 18px/1 var(--mono);font-variant-numeric:tabular-nums}
+.wallet small{font-size:12px;letter-spacing:.04em}
+.wallet.bump{animation:bump .6s var(--ease)}
+@keyframes bump{30%{transform:scale(1.16)}}
+.netbar{position:sticky;top:64px;z-index:29;margin:0 auto;width:max-content;max-width:92vw;background:#3a2a12;color:#ffe2b0;border:1px solid #a67a2c;padding:8px 14px;border-radius:0 0 12px 12px;font-size:14px;text-align:center}
+
+/* ---------- layout ---------- */
+main{position:relative;z-index:1;min-height:calc(100vh - 64px);outline:none}
+.screen{padding:clamp(16px,3vw,32px) clamp(12px,3vw,28px) 64px;max-width:1180px;margin:0 auto;animation:enter .55s var(--ease) both}
+@keyframes enter{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+.center{min-height:calc(100vh - 140px);display:grid;place-items:center}
+.card{background:var(--paper);color:var(--ink);border-radius:24px;box-shadow:var(--shadow);padding:clamp(22px,4vw,40px)}
+.kicker{font:700 12px/1.2 var(--mono);letter-spacing:.22em;text-transform:uppercase;color:var(--gold)}
+.card .kicker{color:var(--accent)}
+h1,h2,h3{font-family:var(--display);font-weight:400;margin:0;line-height:1.08}
+h1{font-size:clamp(34px,6vw,58px)}
+h2{font-size:clamp(26px,4vw,38px)}
+h3{font-size:22px}
+.lede{color:var(--text-2);max-width:56ch;margin:10px 0 0}
+.card .lede{color:var(--ink-soft)}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.spacer{flex:1}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:14px;padding:13px 22px;font-weight:700;font-size:16px;
+  transition:transform .2s var(--ease),background .2s,box-shadow .2s,opacity .2s;text-decoration:none;white-space:nowrap}
+.btn:active{transform:scale(.97)}
+.btn-primary{background:var(--accent);color:#fff;box-shadow:0 10px 24px -10px rgba(194,63,52,.8)}
+.btn-primary:hover{background:var(--accent-hi)}
+.btn-ghost{background:rgba(255,255,255,.06);color:var(--text);border:1.5px solid var(--line-strong)}
+.btn-ghost:hover{background:rgba(255,255,255,.12)}
+.card .btn-ghost{color:var(--ink);border-color:#8a7d62;background:transparent}
+.btn-pine{background:var(--pine);color:#fff}
+.btn-pine:hover{background:#38905f}
+.btn:disabled{opacity:.45;cursor:not-allowed;transform:none;box-shadow:none}
+.btn-lg{padding:16px 30px;font-size:18px;border-radius:16px}
+.link{background:none;border:0;padding:6px 2px;color:inherit;text-decoration:underline;text-underline-offset:4px;font-weight:600}
+@media (pointer:coarse){.btn,.link,.rate button,.chal{min-height:44px}}
+
+/* ---------- login ---------- */
+.login-card{width:min(440px,100%);text-align:center;position:relative;overflow:hidden}
+.login-card h1{color:var(--ink);font-size:clamp(38px,8vw,54px)}
+.login-card .lede{margin:8px auto 24px}
+.code-input{width:100%;font:700 clamp(34px,8vw,44px)/1 var(--mono);letter-spacing:.42em;text-indent:.42em;text-align:center;padding:16px 10px;border-radius:16px;
+  border:2px solid #8a7d62;background:#fffaf0;color:var(--ink);transition:border-color .2s, box-shadow .2s}
+.code-input:focus{outline:none;border-color:var(--pine);box-shadow:0 0 0 4px rgba(47,122,82,.22)}
+.code-input.bad{border-color:var(--accent);animation:shake .45s}
+@keyframes shake{20%,60%{transform:translateX(-9px)}40%,80%{transform:translateX(9px)}}
+.err{color:#b3261e;font-weight:700;min-height:24px;margin:10px 0 0}
+.login-card .btn-primary{width:100%;margin-top:14px}
+.login-card .foot{margin-top:18px;color:var(--ink-soft);font-size:14px}
+.ornaments{display:flex;justify-content:center;gap:18px;margin:-6px 0 14px}
+.ornaments span{width:22px;height:22px;border-radius:50%;display:block;position:relative;animation:sway 3.2s ease-in-out infinite;transform-origin:50% -30px}
+.ornaments span::before{content:"";position:absolute;left:50%;top:-30px;width:1.5px;height:30px;background:#8a7d62}
+.ornaments span:nth-child(1){background:var(--accent)}
+.ornaments span:nth-child(2){background:var(--pine);animation-delay:-.8s}
+.ornaments span:nth-child(3){background:var(--gold-2);animation-delay:-1.6s}
+@keyframes sway{50%{transform:rotate(9deg)}}
+
+/* ---------- profile ---------- */
+.profile{max-width:980px}
+.form-grid{display:grid;grid-template-columns:1fr 200px;gap:16px;margin:22px 0 10px}
+.field label{display:block;font:700 12px/1 var(--mono);letter-spacing:.16em;text-transform:uppercase;margin-bottom:8px;color:var(--ink-soft)}
+.field input,.field select{width:100%;padding:14px 16px;border-radius:14px;border:2px solid #8a7d62;background:#fffaf0;color:var(--ink);font-size:18px}
+.field input:focus,.field select:focus{outline:none;border-color:var(--pine);box-shadow:0 0 0 4px rgba(47,122,82,.22)}
+.hint{font-size:13px;color:var(--ink-soft);margin-top:6px}
+.avatars{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin:12px 0 6px}
+.av-pick{position:relative;border:2px solid transparent;background:#fff6e4;border-radius:18px;padding:8px 6px 10px;display:flex;flex-direction:column;align-items:center;gap:4px;color:var(--ink);
+  transition:transform .25s var(--ease),border-color .2s,background .2s, box-shadow .2s}
+.av-pick:hover{transform:translateY(-3px)}
+.av-pick .avatar{width:100%;max-width:92px}
+.av-pick span{font-size:13px;font-weight:600;text-align:center;line-height:1.15}
+.av-pick[aria-checked="true"]{border-color:var(--accent);background:#fff;box-shadow:0 10px 26px -12px rgba(194,63,52,.7);transform:translateY(-3px)}
+.av-pick[aria-checked="true"]::after{content:"✓";position:absolute;top:6px;right:8px;width:22px;height:22px;border-radius:50%;background:var(--accent);color:#fff;font-size:13px;display:grid;place-items:center}
+.profile-foot{display:flex;gap:16px;align-items:center;justify-content:space-between;margin-top:18px;flex-wrap:wrap}
+.profile-foot p{margin:0;color:var(--ink-soft);font-size:14px;max-width:48ch}
+
+/* ---------- avatar art ---------- */
+.avatar{display:block;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 50% 38%, #2c4068, #18233d);overflow:hidden}
+.avatar svg{width:100%;height:100%;display:block}
+.av-pick .avatar{background:radial-gradient(circle at 50% 38%, #fdf3df, #ecdcb9)}
+.a-bob{animation:a-bob 2.6s ease-in-out infinite;transform-box:fill-box;transform-origin:50% 100%}
+.a-blink{animation:a-blink 4.2s infinite;transform-box:fill-box;transform-origin:center}
+.a-wig{animation:a-wig 1.5s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:0% 100%}
+.a-wave{animation:a-wave 1.1s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:20% 90%}
+.a-glow{animation:a-glow 1s ease-in-out infinite alternate}
+.a-float{animation:a-float 2.2s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+.a-flap{animation:a-flap .9s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:100% 50%}
+.a-flap2{animation:a-flap2 .9s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:0% 50%}
+.a-chomp{animation:a-chomp .8s steps(2) infinite;transform-box:fill-box;transform-origin:center top}
+.a-tilt{animation:a-tilt 2.4s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:50% 100%}
+.a-swish{animation:a-swish 1.4s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:0% 100%}
+.a-brow{animation:a-brow 2.8s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+.a-hop{animation:a-hop 1.3s cubic-bezier(.3,.6,.4,1) infinite;transform-box:fill-box;transform-origin:50% 100%}
+.a-sway{animation:a-sway 2s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:50% 100%}
+.a-scarf{animation:a-scarf .7s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:0% 0%}
+@keyframes a-bob{50%{transform:translateY(-3px)}}
+@keyframes a-blink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.1)}}
+@keyframes a-wig{from{transform:rotate(-6deg)}to{transform:rotate(8deg)}}
+@keyframes a-wave{from{transform:rotate(-18deg)}to{transform:rotate(22deg)}}
+@keyframes a-glow{from{opacity:.55}to{opacity:1}}
+@keyframes a-float{50%{transform:translateY(-4px)}}
+@keyframes a-flap{from{transform:rotate(8deg)}to{transform:rotate(-14deg)}}
+@keyframes a-flap2{from{transform:rotate(-8deg)}to{transform:rotate(14deg)}}
+@keyframes a-chomp{50%{transform:translateY(3px)}}
+@keyframes a-tilt{from{transform:rotate(-7deg)}to{transform:rotate(7deg)}}
+@keyframes a-swish{from{transform:rotate(-10deg)}to{transform:rotate(14deg)}}
+@keyframes a-brow{0%,70%,100%{transform:translateY(0)}80%,90%{transform:translateY(-3px)}}
+@keyframes a-hop{0%,100%{transform:translateY(0) scaleY(1)}12%{transform:translateY(0) scaleY(.93)}45%{transform:translateY(-7px) scaleY(1.03)}}
+@keyframes a-sway{from{transform:rotate(-4deg)}to{transform:rotate(4deg)}}
+@keyframes a-scarf{from{transform:rotate(0)}to{transform:rotate(-12deg)}}
+
+/* ---------- lobby ---------- */
+.lobby{text-align:center;max-width:760px}
+.lobby-hero{position:relative;width:min(240px,60vw);margin:12px auto 10px}
+.lobby-hero .avatar{box-shadow:0 0 0 6px rgba(255,207,127,.25),0 0 60px 10px rgba(255,207,127,.18)}
+.badge-num{position:absolute;right:-8px;bottom:6px;background:var(--accent);color:#fff;font:700 clamp(28px,6vw,40px)/1 var(--mono);padding:10px 14px;border-radius:18px;box-shadow:0 10px 30px -10px rgba(194,63,52,.9);transform:rotate(-6deg);animation:badge 3s ease-in-out infinite}
+@keyframes badge{50%{transform:rotate(4deg) scale(1.05)}}
+.lobby h1 em{font-style:normal;color:var(--gold)}
+.lobby .count{font:700 15px/1.4 var(--mono);letter-spacing:.08em;color:var(--text-2);margin-top:8px}
+.waiting{display:inline-flex;align-items:center;gap:12px;margin-top:28px;padding:14px 20px;border-radius:999px;background:rgba(255,255,255,.06);border:1px solid rgba(157,176,209,.28);color:var(--text-2)}
+.dots{display:inline-flex;gap:6px}
+.dots i{width:8px;height:8px;border-radius:50%;background:var(--gold);animation:dot 1.4s ease-in-out infinite}
+.dots i:nth-child(2){animation-delay:.2s;background:var(--accent)}
+.dots i:nth-child(3){animation-delay:.4s;background:var(--ok)}
+@keyframes dot{40%{transform:translateY(-8px)}}
+
+/* ---------- countdown ---------- */
+.countdown{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:radial-gradient(circle at 50% 45%, rgba(29,45,82,.92), rgba(8,13,26,.97));padding:20px;text-align:center}
+.cd-ring{position:relative;width:min(70vmin,460px);aspect-ratio:1;display:grid;place-items:center}
+.cd-ring svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
+.cd-num{font-family:var(--display);font-size:min(36vmin,260px);line-height:1;color:var(--text);text-shadow:0 0 50px rgba(255,207,127,.45)}
+.cd-num.tick{animation:tick .9s var(--ease)}
+@keyframes tick{0%{transform:scale(1.5);opacity:0}30%{opacity:1}100%{transform:scale(1)}}
+.cd-num.go{color:var(--gold);font-size:min(30vmin,220px);animation:go .9s var(--ease)}
+@keyframes go{0%{transform:scale(.4) rotate(-12deg);opacity:0}60%{transform:scale(1.15) rotate(3deg);opacity:1}100%{transform:scale(1)}}
+.cd-cap{margin-top:18px;font:700 14px/1.4 var(--mono);letter-spacing:.2em;text-transform:uppercase;color:var(--text-2)}
+
+/* ---------- room ---------- */
+.room-head{display:flex;gap:12px;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;margin-bottom:14px}
+.room-head h2{font-size:clamp(24px,3.4vw,34px)}
+.room-head p{margin:4px 0 0;color:var(--text-2);font-size:14px}
+.room-nav{display:flex;gap:10px;flex-wrap:wrap}
+.stage{position:relative;border-radius:20px;padding:10px;background:linear-gradient(180deg,#3a2a1c,#22180f);box-shadow:var(--shadow), inset 0 0 0 2px rgba(255,207,127,.14)}
+.scene{position:relative;width:100%;aspect-ratio:1000/560;overflow:hidden;border-radius:12px;background:#1f3734;touch-action:none;user-select:none;-webkit-user-select:none;container-type:inline-size}
+.scene-bg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.decor-layer{position:absolute;inset:0}
+.decor{position:absolute;touch-action:none;cursor:grab;transition:filter .2s}
+.decor svg{width:100%;height:100%;display:block;overflow:visible;pointer-events:none;filter:drop-shadow(0 3px 3px rgba(0,0,0,.35))}
+.decor.dragging{cursor:grabbing;filter:drop-shadow(0 12px 14px rgba(0,0,0,.45))}
+.decor.dragging svg{transform:scale(1.04)}
+.decor.sel{outline:2px dashed rgba(255,207,127,.9);outline-offset:3px;border-radius:4px}
+.static .decor{cursor:default}
+.decor-x{position:absolute;top:-14px;right:-14px;width:30px;height:30px;border-radius:50%;border:2px solid #fff;background:var(--accent);color:#fff;font:700 16px/1 var(--body);display:none;place-items:center;padding:0;box-shadow:0 4px 10px rgba(0,0,0,.4);z-index:2}
+.decor.sel .decor-x{display:grid}
+@media (pointer:coarse){.decor-x{width:40px;height:40px;top:-20px;right:-20px}}
+.confirm{position:absolute;z-index:999;background:var(--paper);color:var(--ink);border-radius:14px;padding:12px 14px;box-shadow:var(--shadow);width:max-content;max-width:260px;font-size:15px;animation:enter .25s var(--ease)}
+.confirm p{margin:0 0 10px;font-weight:600}
+.confirm .row{gap:8px}
+.confirm .btn{padding:9px 14px;font-size:14px;border-radius:10px}
+.saving{font:700 12px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--text-2);min-height:14px;transition:opacity .3s}
+.tray-wrap{margin-top:14px;background:rgba(255,255,255,.05);border:1px solid rgba(157,176,209,.25);border-radius:18px;padding:12px 14px}
+.tray-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px}
+.tray-head h3{font-size:18px}
+.tray{display:flex;gap:10px;overflow-x:auto;padding:4px 2px 8px;scrollbar-width:thin;min-height:96px;align-items:stretch}
+.tray-item{flex:none;width:96px;display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 6px;border-radius:14px;background:rgba(246,238,221,.08);border:1.5px dashed rgba(255,207,127,.5);touch-action:pan-x;cursor:grab;color:var(--text);user-select:none;-webkit-user-select:none}
+.tray-item:hover{background:rgba(246,238,221,.14)}
+.tray-item .art{width:60px;height:52px}
+.tray-item .art svg{width:100%;height:100%}
+.tray-item span{font-size:12px;line-height:1.15;text-align:center}
+.tray-empty{color:var(--text-2);font-size:14px;align-self:center;padding:10px 4px}
+.ghost{position:fixed;z-index:80;pointer-events:none;transform:translate(-50%,-50%) scale(1.06);filter:drop-shadow(0 14px 16px rgba(0,0,0,.5));opacity:.95}
+.ghost svg{width:100%;height:100%}
+.ghost.bad{opacity:.5}
+.scene.drop-ok{box-shadow:inset 0 0 0 4px rgba(255,207,127,.75)}
+
+/* base-scene animations (whisper level) */
+.fl{transform-box:fill-box;transform-origin:50% 100%;animation:flk 1.1s ease-in-out infinite alternate}
+.fl.b{animation-duration:.8s;animation-delay:-.3s}
+.fl.c{animation-duration:1.3s;animation-delay:-.6s}
+@keyframes flk{from{transform:scaleY(.86) skewX(-3deg)}to{transform:scaleY(1.08) skewX(4deg)}}
+.hearth{animation:hearth 2.6s ease-in-out infinite alternate}
+@keyframes hearth{from{opacity:.65}to{opacity:1}}
+.wsnow circle{animation:wsnow 7s linear infinite}
+@keyframes wsnow{from{transform:translateY(-30px)}to{transform:translateY(220px)}}
+.tw{animation:tw 1.8s ease-in-out infinite alternate}
+@keyframes tw{from{opacity:.35}to{opacity:1}}
+.tvs{animation:tvs 6s ease-in-out infinite alternate}
+@keyframes tvs{from{opacity:.75}to{opacity:1}}
+.pw-rot{transform-box:fill-box;transform-origin:center}
+.pinwheel.spin .pw-rot{animation:spin .55s linear infinite}
+.pinwheel.mk .pw-rot{animation:spin 3.2s linear infinite}
+.pw-blades,.pw-mk{transition:opacity 1.2s ease}
+.pw-mk{opacity:0}
+.pinwheel.mk .pw-blades{opacity:0}
+.pinwheel.mk .pw-mk{opacity:1}
+@keyframes spin{to{transform:rotate(360deg)}}
+/* decoration art animations */
+.d-tw{animation:tw 1.4s ease-in-out infinite alternate}
+.d-flk{transform-box:fill-box;transform-origin:50% 100%;animation:flk .9s ease-in-out infinite alternate}
+.d-spin{transform-box:fill-box;transform-origin:center;animation:spin 2.4s linear infinite}
+.d-swing{transform-box:fill-box;transform-origin:50% 0%;animation:dswing 2.2s ease-in-out infinite alternate}
+@keyframes dswing{from{transform:rotate(-6deg)}to{transform:rotate(6deg)}}
+.d-puff{animation:puff 2.4s ease-out infinite;transform-box:fill-box;transform-origin:center}
+@keyframes puff{0%{transform:translate(0,0) scale(.5);opacity:.9}100%{transform:translate(-14px,-26px) scale(1.5);opacity:0}}
+.d-fall{animation:dfall 4s linear infinite}
+@keyframes dfall{from{transform:translateY(-50px)}to{transform:translateY(60px)}}
+.d-glow{animation:a-glow 2.2s ease-in-out infinite alternate}
+
+/* ---------- store ---------- */
+.page-head{display:flex;gap:16px;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;margin-bottom:18px}
+.balance{display:flex;align-items:baseline;gap:8px;font-family:var(--display);font-size:clamp(22px,3vw,30px);color:var(--gold)}
+.balance small{font:600 14px/1 var(--body);color:var(--text-2)}
+.shelf{margin-top:26px}
+.shelf-head{display:flex;gap:14px;align-items:baseline;flex-wrap:wrap;padding-bottom:10px;border-bottom:2px solid rgba(255,207,127,.3);margin-bottom:14px}
+.shelf-head h3{font-size:26px}
+.shelf-head p{margin:0;color:var(--text-2);font-style:italic}
+.shelf-count{font:700 12px/1 var(--mono);letter-spacing:.14em;color:var(--text-2);text-transform:uppercase}
+.items{display:grid;grid-template-columns:repeat(auto-fill,minmax(176px,1fr));gap:14px}
+.item{background:var(--paper);color:var(--ink);border-radius:18px;padding:12px;display:flex;flex-direction:column;gap:8px;position:relative;
+  transition:transform .3s var(--ease), box-shadow .3s, opacity .3s;box-shadow:0 10px 24px -16px rgba(0,0,0,.8)}
+.item:hover{transform:translateY(-4px);box-shadow:0 18px 30px -16px rgba(0,0,0,.85)}
+.item.poor{opacity:.5}
+.item.poor:hover{transform:none}
+.item-stage{position:relative;aspect-ratio:550/308;border-radius:12px;background:linear-gradient(180deg,#2c4a46 0 72%,#6b3f25 72%);overflow:hidden}
+/* the card stage shows a 55% x 55% patch of the room, so art keeps its true relative size */
+.item-stage .art{position:absolute;left:50%;bottom:5%;transform:translateX(-50%)}
+.item-stage .art svg{width:100%;height:100%;display:block}
+.item h4{margin:0;font-size:16px;font-weight:700;line-height:1.2}
+.item .price{display:flex;align-items:baseline;gap:5px;font:700 20px/1 var(--mono);color:#8a2c22}
+.item .price small{font:600 12px/1 var(--body);color:var(--ink-soft)}
+.item .btn{padding:10px 14px;border-radius:12px;font-size:15px;margin-top:auto}
+.shelf-premium .item{background:linear-gradient(160deg,#fff4d9,#f2dfb2)}
+
+/* ---------- challenges ---------- */
+.left-count{font:700 15px/1 var(--mono);letter-spacing:.06em;color:var(--text-2)}
+.left-count b{color:var(--gold);font-size:22px}
+.chal-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px;margin-top:16px}
+.chal{display:flex;flex-direction:column;align-items:flex-start;gap:10px;text-align:left;padding:16px;border-radius:18px;border:1.5px solid rgba(157,176,209,.35);
+  background:rgba(255,255,255,.05);color:var(--text);transition:transform .25s var(--ease), background .2s, border-color .2s}
+.chal:hover{transform:translateY(-3px);background:rgba(255,255,255,.1);border-color:var(--line-strong)}
+.chal .n{font:700 12px/1 var(--mono);letter-spacing:.16em;color:var(--text-2);text-transform:uppercase}
+.chal .t{font-family:var(--display);font-size:20px}
+.diff{font:700 12px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;padding:6px 10px;border-radius:999px}
+.diff.easy{background:rgba(95,208,142,.16);color:var(--ok)}
+.diff.medium{background:rgba(255,182,72,.16);color:var(--warn)}
+.diff.hard{background:rgba(255,106,92,.18);color:var(--danger)}
+.chal .rw{display:flex;gap:8px;align-items:baseline;width:100%;justify-content:space-between}
+.chal .rw b{font:700 18px/1 var(--mono);color:var(--gold)}
+.chal .prog{font-size:12px;color:var(--warn);font-weight:700}
+.q-card{max-width:720px;margin:10px auto 0;position:relative}
+.q-top{display:flex;gap:14px;align-items:center;justify-content:space-between;margin-bottom:16px}
+.q-ring{position:relative;width:74px;height:74px;flex:none}
+.q-ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.q-ring b{position:absolute;inset:0;display:grid;place-items:center;font:700 22px/1 var(--mono);color:var(--ink)}
+.q-ring.low b{color:#b3261e}
+.q-text{font-family:var(--display);font-size:clamp(22px,3.4vw,30px);line-height:1.25;margin:4px 0 20px;white-space:pre-wrap}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.opt{padding:16px 18px;border-radius:16px;border:2px solid #8a7d62;background:#fffaf0;color:var(--ink);font-size:17px;font-weight:600;text-align:left;transition:transform .2s var(--ease), border-color .2s, background .2s}
+.opt:hover{border-color:var(--pine);transform:translateY(-2px)}
+.opt:disabled{opacity:.6;transform:none}
+.opt .k{font:700 13px/1 var(--mono);color:var(--ink-soft);margin-right:8px}
+.typed{display:flex;gap:10px;flex-wrap:wrap}
+.typed input{flex:1;min-width:180px;padding:15px 16px;border-radius:14px;border:2px solid #8a7d62;background:#fffaf0;color:var(--ink);font-size:20px}
+.typed input:focus{outline:none;border-color:var(--pine);box-shadow:0 0 0 4px rgba(47,122,82,.22)}
+.q-note{font-size:13px;color:var(--ink-soft);margin-top:14px}
+.verdict{position:absolute;inset:0;border-radius:24px;display:grid;place-items:center;text-align:center;background:rgba(246,238,221,.96);animation:enter .35s var(--ease)}
+.verdict .big{font-family:var(--display);font-size:clamp(40px,8vw,72px);line-height:1}
+.verdict .big.good{color:var(--pine)}
+.verdict .big.bad{color:#b3261e}
+.verdict p{color:var(--ink-soft);margin:10px 0 18px}
+.confetti{position:fixed;left:0;top:0;width:9px;height:14px;z-index:90;pointer-events:none;border-radius:2px;animation:conf 1.4s cubic-bezier(.2,.7,.3,1) forwards}
+@keyframes conf{0%{transform:translate(var(--x0),var(--y0)) rotate(0);opacity:1}100%{transform:translate(var(--x1),var(--y1)) rotate(var(--r));opacity:0}}
+
+/* ---------- locked / share ---------- */
+.locked-banner{display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:16px 0 0;padding:18px 20px;border-radius:20px;background:linear-gradient(120deg,rgba(194,63,52,.22),rgba(47,122,82,.22));border:1px solid rgba(255,207,127,.35)}
+.locked-banner h3{font-size:24px}
+.locked-banner p{margin:4px 0 0;color:var(--text-2)}
+.share-btn{animation:breathe 2.4s ease-in-out infinite}
+@keyframes breathe{50%{box-shadow:0 0 0 10px rgba(194,63,52,.18),0 10px 24px -10px rgba(194,63,52,.8)}}
+.timesup{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;z-index:5}
+.timesup span{font-family:var(--display);font-size:clamp(28px,7cqi,64px);color:#fff;background:rgba(18,29,51,.72);padding:10px 26px;border-radius:18px;animation:stamp .7s var(--ease) both}
+@keyframes stamp{from{transform:scale(1.8) rotate(-8deg);opacity:0}to{transform:rotate(-4deg);opacity:1}}
+
+/* ---------- gallery ---------- */
+.progress{height:10px;border-radius:99px;background:rgba(255,255,255,.1);overflow:hidden;margin:10px 0 4px}
+.progress i{display:block;height:100%;background:linear-gradient(90deg,var(--pine),var(--gold));border-radius:99px;transition:width .6s var(--ease)}
+.g-meta{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:10px}
+.g-code{font:700 14px/1 var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--gold)}
+.rate{display:grid;grid-template-columns:repeat(10,1fr);gap:8px;margin-top:16px}
+.rate button{aspect-ratio:1;max-height:64px;border-radius:14px;border:2px solid var(--line-strong);background:rgba(255,255,255,.06);color:var(--text);font:700 clamp(16px,2.4vw,24px)/1 var(--mono);transition:transform .2s var(--ease), background .2s, border-color .2s}
+.rate button:hover{transform:translateY(-3px);border-color:var(--gold)}
+.rate button[aria-pressed="true"]{background:var(--gold);border-color:var(--gold);color:var(--ink);transform:translateY(-3px) scale(1.06)}
+.rate-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:14px;flex-wrap:wrap}
+.rate-foot p{margin:0;color:var(--text-2);font-size:14px}
+.slide-in{animation:slidein .6s var(--ease) both}
+@keyframes slidein{from{opacity:0;transform:translateX(40px)}to{opacity:1;transform:none}}
+
+/* ---------- results ---------- */
+.drum{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:rgba(8,13,26,.94);text-align:center}
+.drum h2{font-size:clamp(34px,7vw,64px);animation:drumshake .12s linear infinite}
+@keyframes drumshake{50%{transform:translate(1px,-1px) rotate(.4deg)}}
+.drum p{color:var(--text-2);font:700 14px/1 var(--mono);letter-spacing:.24em;text-transform:uppercase;margin-top:16px}
+.podium{display:grid;grid-template-columns:1fr 1.3fr 1fr;gap:clamp(10px,2vw,22px);align-items:end;margin:22px 0 30px}
+.pod{display:flex;flex-direction:column;gap:10px;align-items:center;text-align:center;opacity:0;animation:rise .9s var(--ease) forwards}
+.pod.p1{animation-delay:.9s}
+.pod.p2{animation-delay:.45s}
+.pod.p3{animation-delay:.1s}
+@keyframes rise{from{opacity:0;transform:translateY(50px)}to{opacity:1;transform:none}}
+.pod .stage{width:100%;padding:6px}
+.pod.p1 .stage{box-shadow:0 0 0 3px var(--gold),0 0 60px 6px rgba(255,207,127,.35)}
+.pod .who{display:flex;align-items:center;gap:10px}
+.pod .who .avatar{width:clamp(40px,6vw,64px)}
+.pod.p1 .who .avatar{width:clamp(54px,8vw,88px)}
+.pod .name{font-family:var(--display);font-size:clamp(18px,2.6vw,26px);line-height:1.1}
+.pod.p1 .name{font-size:clamp(24px,4vw,40px);color:var(--gold)}
+.pod .place{font:700 13px/1 var(--mono);letter-spacing:.18em;text-transform:uppercase;color:var(--text-2)}
+.pod .score{font:700 clamp(18px,2.4vw,26px)/1 var(--mono);color:var(--gold)}
+.rank-table{width:100%;border-collapse:collapse;background:rgba(255,255,255,.04);border-radius:18px;overflow:hidden}
+.rank-table th,.rank-table td{padding:10px 14px;text-align:left;border-bottom:1px solid rgba(157,176,209,.16)}
+.rank-table th{font:700 12px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--text-2);background:rgba(255,255,255,.04)}
+.rank-table td.num,.rank-table th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums}
+.rank-table .avatar{width:38px}
+.rank-table tr.top td{color:var(--gold)}
+.rank-table tr.me td{background:rgba(255,207,127,.08)}
+
+/* ---------- admin ---------- */
+.admin-big{display:flex;align-items:center;gap:18px;flex-wrap:wrap;justify-content:space-between;margin:18px 0}
+.admin-count{font-family:var(--display);font-size:clamp(30px,5vw,48px)}
+.admin-count b{color:var(--gold);font-weight:400}
+.list{display:grid;gap:8px;margin-top:10px}
+.prow{display:grid;grid-template-columns:44px 64px 1fr 70px 90px 44px;gap:12px;align-items:center;padding:8px 12px;border-radius:14px;background:rgba(255,255,255,.05);border:1px solid rgba(157,176,209,.18);animation:enter .4s var(--ease) both}
+.prow .avatar{width:44px}
+.prow .jn{font:700 20px/1 var(--mono);color:var(--gold)}
+.prow .nm{font-weight:700}
+.prow .sc,.prow .tm{font-family:var(--mono);color:var(--text-2);font-size:14px}
+.prow .rm{width:36px;height:36px;border-radius:10px;border:1.5px solid rgba(157,176,209,.4);background:transparent;color:var(--text-2);font-size:18px}
+.prow .rm:hover{color:#fff;background:var(--accent);border-color:var(--accent)}
+.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin:16px 0}
+.stat{padding:16px;border-radius:18px;background:rgba(255,255,255,.05);border:1px solid rgba(157,176,209,.22)}
+.stat b{display:block;font:700 30px/1.1 var(--mono);color:var(--gold);font-variant-numeric:tabular-nums}
+.stat span{font-size:13px;color:var(--text-2)}
+.codes{margin-top:14px;padding:16px;border-radius:18px;background:var(--paper);color:var(--ink)}
+.codes ol{columns:3 200px;margin:10px 0 0;padding-left:22px;font-family:var(--mono)}
+.codes li{padding:3px 0;break-inside:avoid}
+.codes li b{font-size:18px;margin-right:8px}
+.empty{padding:26px;text-align:center;color:var(--text-2);border:1.5px dashed rgba(157,176,209,.35);border-radius:18px}
+
+/* ---------- ended / toasts ---------- */
+.ended h1{font-size:clamp(40px,8vw,72px)}
+#toasts{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:95;display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none;width:max-content;max-width:92vw}
+.toast{background:var(--paper);color:var(--ink);padding:12px 18px;border-radius:14px;box-shadow:var(--shadow);font-weight:600;animation:toast 3.2s var(--ease) forwards;display:flex;gap:8px;align-items:center}
+.toast.bad{background:#ffe3df;color:#8a1c14}
+@keyframes toast{0%{opacity:0;transform:translateY(16px)}10%,85%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-6px)}}
+.spin-load{width:28px;height:28px;border-radius:50%;border:3px solid rgba(255,255,255,.2);border-top-color:var(--gold);animation:spin .8s linear infinite;margin:30px auto}
+
+/* ---------- responsive ---------- */
+@media (max-width:860px){
+  .avatars{grid-template-columns:repeat(4,1fr)}
+  .form-grid{grid-template-columns:1fr}
+  .podium{grid-template-columns:1fr;}
+  .pod.p1{order:-1}
+  .prow{grid-template-columns:40px 50px 1fr 44px;}
+  .prow .sc,.prow .tm{display:none}
+}
+@media (max-width:560px){
+  .topbar{flex-wrap:wrap;gap:8px;padding:10px 12px}
+  .brand span{font-size:17px}
+  .hud{width:100%;justify-content:space-between}
+  .clock{font-size:16px;min-width:66px}
+  .avatars{grid-template-columns:repeat(3,1fr);gap:8px}
+  .opts{grid-template-columns:1fr}
+  .rate{grid-template-columns:repeat(5,1fr)}
+  .stage{padding:5px;border-radius:14px}
+  .room-nav .btn{flex:1}
+  .rank-table th:nth-child(4),.rank-table td:nth-child(4){display:none}
+  .netbar{top:100px}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
+  .pod{opacity:1}
+}
+@media print{
+  body{background:#fff;color:#000}
+  .env,.topbar,#toasts,.netbar,.no-print{display:none!important}
+  .screen{animation:none}
+  .codes{box-shadow:none}
+}
+</style>
+</head>
+<body>
+<!-- Shared SVG defs: lives in an always-rendered (not display:none) SVG so gradients work inside every scene copy. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="g-wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f4d48"/><stop offset="1" stop-color="#213a36"/></linearGradient>
+    <pattern id="p-stripe" width="44" height="20" patternUnits="userSpaceOnUse"><rect width="22" height="20" fill="#fff" opacity=".028"/><circle cx="33" cy="10" r="1.6" fill="#ffcf7f" opacity=".12"/></pattern>
+    <linearGradient id="g-floor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#714429"/><stop offset="1" stop-color="#4a2b19"/></linearGradient>
+    <linearGradient id="g-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0a1631"/><stop offset="1" stop-color="#2a4472"/></linearGradient>
+    <radialGradient id="g-glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffb347" stop-opacity=".6"/><stop offset="1" stop-color="#ffb347" stop-opacity="0"/></radialGradient>
+    <radialGradient id="g-warm" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffe3a3" stop-opacity=".75"/><stop offset="1" stop-color="#ffe3a3" stop-opacity="0"/></radialGradient>
+    <linearGradient id="g-curtain" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7d1b20"/><stop offset=".35" stop-color="#b3302f"/><stop offset=".6" stop-color="#8e2226"/><stop offset="1" stop-color="#b3302f"/></linearGradient>
+    <pattern id="p-brick" width="40" height="20" patternUnits="userSpaceOnUse"><rect width="40" height="20" fill="#9c5a43"/><path d="M0 0.5H40M0 10.5H40M20 0V10M0 10V20M40 10V20" stroke="#6e3b2b" stroke-width="1.6"/></pattern>
+    <linearGradient id="g-tv" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1d3d6b"/><stop offset="1" stop-color="#3f6fa8"/></linearGradient>
+    <linearGradient id="g-gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff1b8"/><stop offset=".45" stop-color="#f2c14e"/><stop offset="1" stop-color="#b9821f"/></linearGradient>
+    <linearGradient id="g-ice" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".5" stop-color="#bfe6ff"/><stop offset="1" stop-color="#6fb3e6"/></linearGradient>
+    <linearGradient id="g-mirror" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e8f1fb"/><stop offset=".5" stop-color="#9fb6cf"/><stop offset="1" stop-color="#6a819b"/></linearGradient>
+    <linearGradient id="g-rainbow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff5d5d"/><stop offset=".2" stop-color="#ffa94d"/><stop offset=".4" stop-color="#ffe066"/><stop offset=".6" stop-color="#69db7c"/><stop offset=".8" stop-color="#4dabf7"/><stop offset="1" stop-color="#9775fa"/></linearGradient>
+    <linearGradient id="g-magic" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ffcf4a"/><stop offset=".4" stop-color="#ff6ad5"/><stop offset=".8" stop-color="#7b5cff"/><stop offset="1" stop-color="#5ee7ff"/></linearGradient>
+    <radialGradient id="g-globe" cx=".38" cy=".32" r=".7"><stop offset="0" stop-color="#ffffff" stop-opacity=".85"/><stop offset=".35" stop-color="#cfe8ff" stop-opacity=".45"/><stop offset="1" stop-color="#5b8fc7" stop-opacity=".55"/></radialGradient>
+    <clipPath id="cp-win"><rect x="90" y="70" width="170" height="202"/></clipPath>
+    <clipPath id="cp-tv"><rect x="650" y="240" width="110" height="70"/></clipPath>
+    <clipPath id="cp-globe"><circle cx="55" cy="58" r="45"/></clipPath>
+  </defs>
+</svg>
+
+<div class="env" aria-hidden="true">
+  <div class="aurora"></div>
+  <canvas id="snow"></canvas>
+  <svg class="hills" viewBox="0 0 1440 200" preserveAspectRatio="none"><path d="M0 120 Q240 60 480 110 T960 100 T1440 90 V200 H0Z" fill="#17233f"/><path d="M0 160 Q300 110 620 150 T1440 140 V200 H0Z" fill="#1c2a4a"/></svg>
+</div>
+<a class="skip" href="#main">Skip to game</a>
+
+<header class="topbar">
+  <div class="brand">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="36" r="22" fill="#c23f34"/><rect x="26" y="8" width="12" height="9" rx="2" fill="#ffcf7f"/><path d="M18 30 Q32 22 46 30" stroke="#f6eedd" stroke-width="4" fill="none"/><path d="M14 42 Q32 50 50 42" stroke="#2f7a52" stroke-width="4" fill="none"/></svg>
+    <span>Deck the Room</span>
+  </div>
+  <div class="hud" aria-live="off">
+    <span id="chip" class="chip">login</span>
+    <span id="clock" class="clock" hidden role="timer" aria-label="Time remaining">35:00</span>
+    <span id="wallet" class="wallet" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a1.5 1.5 0 0 1 1.5 1.5v.6A6 6 0 0 1 18 11v4l2 2.5H4L6 15v-4a6 6 0 0 1 4.5-5.9v-.6A1.5 1.5 0 0 1 12 3z" fill="#ffcf7f"/><circle cx="12" cy="20" r="2" fill="#ffcf7f"/></svg><b id="walletNum">0</b><small>Ginger Bells</small></span>
+  </div>
+</header>
+<div id="netbar" class="netbar" role="status" hidden>The game server isn't answering yet. Retrying…</div>
+
+<main id="main" tabindex="-1">
+
+  <!-- 2.1 LOGIN -->
+  <section data-screen="login" hidden>
+    <div class="screen center">
+      <div class="card login-card">
+        <div class="ornaments" aria-hidden="true"><span></span><span></span><span></span></div>
+        <div id="loginPane">
+          <p class="kicker">Live class championship</p>
+          <h1>Deck the Room</h1>
+          <p class="lede">Type the five-digit pass code from your sign-up.</p>
+          <form id="loginForm" autocomplete="off" novalidate>
+            <label class="sr" for="codeInput">Five-digit pass code</label>
+            <input id="codeInput" class="code-input" inputmode="numeric" pattern="\d{5}" maxlength="5" placeholder="•••••" autocomplete="one-time-code" aria-describedby="loginErr">
+            <p id="loginErr" class="err" role="alert"></p>
+            <button class="btn btn-primary btn-lg" type="submit" id="joinBtn">Join</button>
+          </form>
+          <p class="foot"><button class="link" type="button" id="toAdmin">Admin login</button></p>
+        </div>
+        <div id="adminPane" hidden>
+          <p class="kicker">Teacher only</p>
+          <h1 style="font-size:clamp(32px,6vw,44px)">Admin login</h1>
+          <p class="lede">Enter the admin password.</p>
+          <form id="adminForm" autocomplete="off" novalidate>
+            <label class="sr" for="adminPw">Admin password</label>
+            <input id="adminPw" class="code-input" type="password" style="letter-spacing:.2em;text-indent:.2em" aria-describedby="adminErr">
+            <p id="adminErr" class="err" role="alert"></p>
+            <button class="btn btn-primary btn-lg" type="submit">Open admin</button>
+          </form>
+          <p class="foot"><button class="link" type="button" id="toPlayer">Back to player login</button></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2.2 PROFILE -->
+  <section data-screen="profile" hidden>
+    <div class="screen profile">
+      <div class="card">
+        <p class="kicker">Step 2 · Your Christmas profile</p>
+        <h2 style="color:var(--ink)">Who's decorating?</h2>
+        <p class="lede">Pick carefully: your profile can't be changed once you join.</p>
+        <form id="profileForm" novalidate>
+          <div class="form-grid">
+            <div class="field">
+              <label for="pName">Display name</label>
+              <input id="pName" maxlength="20" autocomplete="off" placeholder="2 to 20 characters">
+              <p class="hint">This is the name shown in the lobby and the winner reveal.</p>
+            </div>
+            <div class="field">
+              <label for="pSection">Section</label>
+              <select id="pSection"></select>
+            </div>
+          </div>
+          <div class="field">
+            <label id="avLabel">Avatar</label>
+            <div class="avatars" id="avatarGrid" role="radiogroup" aria-labelledby="avLabel"></div>
+          </div>
+          <p id="profileErr" class="err" role="alert"></p>
+          <div class="profile-foot">
+            <p>Names freeze once you join so nobody can swap identities before the blind vote.</p>
+            <button class="btn btn-primary btn-lg" type="submit" id="profileBtn">Join the class</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2.3 LOBBY -->
+  <section data-screen="lobby" hidden>
+    <div class="screen center">
+      <div class="lobby">
+        <p class="kicker">The lobby</p>
+        <div class="lobby-hero"><div class="avatar" id="lobbyAvatar"></div><div class="badge-num" id="lobbyBadge">#?</div></div>
+        <h1 id="lobbyTitle">You're in.</h1>
+        <p class="count" id="lobbyCount"></p>
+        <div class="waiting"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span>Waiting for your teacher to press Start</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2.4 COUNTDOWN -->
+  <section data-screen="countdown" hidden>
+    <div class="countdown" role="alert" aria-live="assertive">
+      <div>
+        <div class="cd-ring">
+          <svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" fill="none" stroke="rgba(255,255,255,.1)" stroke-width="3"/><circle id="cdArc" cx="50" cy="50" r="46" fill="none" stroke="#ffcf7f" stroke-width="3" stroke-linecap="round" stroke-dasharray="289" stroke-dashoffset="0"/></svg>
+          <div class="cd-num" id="cdNum">10</div>
+        </div>
+        <p class="cd-cap" id="cdCap">Get ready to decorate</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2.5 ROOM -->
+  <section data-screen="room" hidden>
+    <div class="screen">
+      <div class="room-head">
+        <div>
+          <p class="kicker">Your private room</p>
+          <h2>Make it the coziest room in class</h2>
+          <p>Drag from your tray into the room. Tap an item to select it.</p>
+        </div>
+        <div class="room-nav">
+          <button class="btn btn-primary" id="toStore" type="button">Store</button>
+          <button class="btn btn-pine" id="toEarn" type="button">Earn Bells</button>
+        </div>
+      </div>
+      <div class="stage"><div id="roomScene"></div></div>
+      <div class="tray-wrap">
+        <div class="tray-head"><h3>Owned items tray</h3><span class="saving" id="saving" aria-live="polite"></span></div>
+        <div class="tray" id="tray"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2.6 STORE -->
+  <section data-screen="store" hidden>
+    <div class="screen">
+      <div class="page-head">
+        <div>
+          <p class="kicker">The Store</p>
+          <h2>Thirty decorations, three shelves</h2>
+        </div>
+        <div class="row">
+          <div class="balance"><span id="storeBal">0</span><small>Ginger Bells to spend</small></div>
+          <button class="btn btn-ghost" type="button" data-back>Back to room</button>
+        </div>
+      </div>
+      <div id="shelves"></div>
+    </div>
+  </section>
+
+  <!-- 2.7 CHALLENGES -->
+  <section data-screen="challenges" hidden>
+    <div class="screen">
+      <div class="page-head">
+        <div>
+          <p class="kicker">Earn Ginger Bells</p>
+          <h2>Quizzes &amp; puzzles</h2>
+          <p class="lede">Easy +5 · Medium +15 · Hard +30 Ginger Bells. A wrong answer or running out of time costs 10. Each challenge is one shot.</p>
+        </div>
+        <div class="row">
+          <span class="left-count" id="leftCount"></span>
+          <button class="btn btn-ghost" type="button" data-back>Back to room</button>
+        </div>
+      </div>
+      <div id="chalBody"></div>
+    </div>
+  </section>
+
+  <!-- 2.8 LOCKED / SHARE -->
+  <section data-screen="locked" hidden>
+    <div class="screen">
+      <div class="room-head">
+        <div>
+          <p class="kicker">Time's up</p>
+          <h2>Your room is locked</h2>
+        </div>
+      </div>
+      <div class="stage"><div id="lockedScene"></div></div>
+      <div class="locked-banner">
+        <div>
+          <h3>Ready for the blind judging?</h3>
+          <p>Share sends your room to the anonymous gallery. Nobody will see your name.</p>
+        </div>
+        <button class="btn btn-primary btn-lg share-btn" id="shareBtn" type="button">Share</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2.9 VOTING GALLERY -->
+  <section data-screen="gallery" hidden>
+    <div class="screen" id="galleryBody"></div>
+  </section>
+
+  <!-- 2.10 RESULTS -->
+  <section data-screen="results" hidden>
+    <div class="screen" id="resultsBody"></div>
+  </section>
+
+  <!-- END -->
+  <section data-screen="ended" hidden>
+    <div class="screen center ended">
+      <div style="text-align:center">
+        <p class="kicker">That's a wrap</p>
+        <h1>See you next Christmas</h1>
+        <p class="lede" style="margin-inline:auto">Thanks for decking the room. The session is closed.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ADMIN -->
+  <section data-screen="admin" hidden>
+    <div class="screen" id="adminBody"></div>
+  </section>
+
+</main>
+<div id="toasts" aria-live="polite"></div>
+<noscript><p style="position:relative;z-index:2;text-align:center;padding:40px">Deck the Room needs JavaScript turned on.</p></noscript>
+
+<script>
+"use strict";
+/* =====================================================================
+   API_CONTRACT (integration hooks for the backend)
+   Every request sends `Authorization: Bearer <token>` when a token is held,
+   plus credentials:'same-origin' so an httpOnly cookie session also works.
+   Bodies contain ONLY the fields listed in spec section 11 (models may use extra="forbid").
+
+   POST  /api/login                 {code:"12345"}        -> {token, profile_created?}
+                                    wrong code: 401/400/403 with {detail}
+   POST  /api/admin/login           {password}            -> {token}
+   POST  /api/profile               {display_name, section, avatar_id}   avatar_id is a slug, see AVATARS
+   GET   /api/state                 -> {
+           phase: lobby|countdown|decorate|locked|voting|results|ended,
+           server_time,                      // epoch ms, epoch s, or ISO; used only to offset the display clock
+           countdown_ends_at, ends_at,       // ISO or epoch; ends_at = decorate end (start + 35 min)
+           time_remaining?,                  // seconds, optional fallback for ends_at
+           me:{display_name, section, avatar_id, join_number, profile_created, shared},
+           wallet,
+           layout:[{item_instance_id, item_id, placed, x, y, z}],   // x,y = item top-left in % of room
+           lobby_count, sections:["A","B","C","D"]
+         }
+         401 with code "session_replaced" (or detail mentioning "another device") -> notice on old device.
+   GET   /api/store                 -> {items:[{id, name, shelf, price, w, h}]}  (falls back to built-in catalog)
+   POST  /api/buy                   {item_id}  header Idempotency-Key: <uuid per click> -> {wallet, item?}
+   PATCH /api/layout                [ {item_instance_id, x, y, z}, ... ]  (raw JSON array)
+   POST  /api/remove                {item_instance_id}    -> {wallet, refund}
+   GET   /api/challenges            -> {challenges:[{id, difficulty, reward, type?, in_progress?}], left, total}
+   POST  /api/challenges/<id>/open  -> {id?, type, question, options?, deadline | seconds_left, difficulty, reward}
+   POST  /api/challenges/<id>/answer {answer}  -> {correct, delta, wallet}
+         On timeout the client posts {answer:""} once the server deadline passes; the server must grade
+         by its own clock (timed_out) regardless.
+   POST  /api/share                 -> {shared:true}
+   GET   /api/gallery               -> {rooms:[{room_id, display_code, layout:[{item_id,x,y,z}], rated?}], rated?, total?}
+   POST  /api/vote                  {room_id, score}
+   GET   /api/results               -> {ranking:[{rank, display_name, avatar_id, section, average, layout?}]}; 403 until voting ends
+   Admin (admin token):
+   GET   /api/admin/state           -> {phase, players:[{participant_id?, join_number, display_name, section, avatar_id, joined_at}],
+                                        lobby_count, counts_by_phase?, shared_count?, avg_challenges_answered?,
+                                        voters_finished?, voters_total?, ends_at?, server_time?}
+   POST  /api/admin/start | /api/admin/end-voting | /api/admin/end-session
+   POST  /api/admin/remove          {join_number}     (removes a lobby participant; pass code untouched)
+   GET   /api/admin/codes           -> {codes:[{pass_code, name?}]}   read-only
+   GET   /api/admin/results.csv     -> text/csv
+   ===================================================================== */
+
+const TOKEN_KEY = 'dtr.session', ADMIN_KEY = 'dtr.admin';
+const POLL_MS = 2500;
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num = v => (v === null || v === undefined || v === '' || isNaN(+v)) ? null : +v;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2));
+
+/* ---------------- catalog (spec section 4, fixed) ---------------- */
+const CATALOG_BASE = [
+ ['C01','Candy Cane Pair','basic',5,6,11],['C02','Paper Snowflakes','basic',8,10,18],['C03','Mini Baubles','basic',10,9,16],
+ ['C04','Holly Wreath','basic',12,8,15],['C05','Mantel Stockings','basic',15,11,22],['C06','Door Bow','basic',18,14,20],
+ ['C07','Tiny Present','basic',20,5,10],['C08','Wall Stars','basic',20,16,26],['C09','Snow Window Spray','basic',20,7,13],
+ ['C10','Bells','basic',20,8,11],['C11','Penguin Pair','basic',20,11,17],['C12','Gingerbread Men','basic',20,11,19],
+ ['N01','String of Lights','nice',22,40,35],['N02','Candle Set','nice',25,12,26],['N03','Gift Boxes','nice',28,12,16],
+ ['N04','Wall Garland','nice',32,50,30],['N05','Round Rug','nice',35,30,34],['N06','Corner Lamp','nice',40,11,42],
+ ['N07','Nutcracker Guard','nice',45,9,24],['N08','Mantel Mirror','nice',48,13,24],['N09','Poinsettia Pot','nice',50,10,23],
+ ['N10','Toy Train','nice',55,38,18],
+ ['P01','Tree Topper Star','premium',60,7,13],['P02','Golden Baubles','premium',65,10,18],['P03','Sleigh & Reindeer','premium',75,24,22],
+ ['P04','Snow Globe','premium',80,11,24],['P05','Grand Chandelier','premium',90,24,40],['P06','Magical Fire','premium',120,17,50],
+ ['P07','Ice Chandelier','premium',150,24,40],['P08','Rainbow Tree','premium',200,26,38]
+];
+const CATALOG = {};
+CATALOG_BASE.forEach(([id,name,shelf,price,w,h]) => CATALOG[id] = {id,name,shelf,price,w,h});
+const SHELVES = [
+  {key:'basic', title:'Basic shelf', hint:'cheap, but look twice: some look tiny, some look huge'},
+  {key:'nice', title:'Nice shelf', hint:'the sweet spot; compare with what Basic offers first'},
+  {key:'premium', title:'Premium shelf', hint:'expensive; small size does not mean small price here'}
+];
+const catItem = id => CATALOG[id] || {id, name:id, shelf:'basic', price:0, w:8, h:12};
+
+/* ---------------- tiny SVG helpers for art ---------------- */
+function starPath(cx, cy, r, ri = r * .45, n = 5, rot = -90) {
+  let d = '';
+  for (let i = 0; i < n * 2; i++) {
+    const rr = i % 2 ? ri : r, a = (rot + i * 180 / n) * Math.PI / 180;
+    d += (i ? 'L' : 'M') + (cx + rr * Math.cos(a)).toFixed(1) + ' ' + (cy + rr * Math.sin(a)).toFixed(1);
+  }
+  return d + 'Z';
+}
+function flake(cx, cy, r, stroke = '#fff', sw = 2.4) {
+  let d = '';
+  for (let i = 0; i < 6; i++) {
+    const a = i * Math.PI / 3, ex = cx + r * Math.cos(a), ey = cy + r * Math.sin(a);
+    d += `M${cx} ${cy}L${ex.toFixed(1)} ${ey.toFixed(1)}`;
+    const mx = cx + r * .55 * Math.cos(a), my = cy + r * .55 * Math.sin(a), b = r * .3;
+    for (const s of [-1, 1]) {
+      const aa = a + s * .7;
+      d += `M${mx.toFixed(1)} ${my.toFixed(1)}L${(mx + b * Math.cos(aa)).toFixed(1)} ${(my + b * Math.sin(aa)).toFixed(1)}`;
+    }
+  }
+  return `<path d="${d}" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round" fill="none"/>`;
+}
+function bauble(cx, cy, r, fill, str = true, cls = '') {
+  return `<g class="${cls}">${str ? `<line x1="${cx}" y1="0" x2="${cx}" y2="${cy - r}" stroke="#c9b48a" stroke-width="1.2"/>` : ''}
+    <rect x="${cx - r * .3}" y="${cy - r - r * .28}" width="${r * .6}" height="${r * .32}" rx="1.5" fill="#d9b45a"/>
+    <circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}"/>
+    <path d="M${cx - r} ${cy} Q${cx} ${cy + r * .35} ${cx + r} ${cy}" stroke="#fff" stroke-opacity=".35" stroke-width="${r * .18}" fill="none"/>
+    <ellipse cx="${cx - r * .38}" cy="${cy - r * .4}" rx="${r * .22}" ry="${r * .32}" fill="#fff" opacity=".55" transform="rotate(-30 ${cx - r * .38} ${cy - r * .4})"/></g>`;
+}
+function bulbsOnQuad(p0, p1, p2, n, colors, offset = 0) {
+  let s = '';
+  for (let i = 1; i <= n; i++) {
+    const t = i / (n + 1), x = (1-t)*(1-t)*p0[0] + 2*(1-t)*t*p1[0] + t*t*p2[0], y = (1-t)*(1-t)*p0[1] + 2*(1-t)*t*p1[1] + t*t*p2[1];
+    const c = colors[(i + offset) % colors.length];
+    s += `<g class="d-tw" style="animation-delay:${(-(i * .37 + offset)).toFixed(2)}s"><circle cx="${x.toFixed(1)}" cy="${(y + 9).toFixed(1)}" r="11" fill="${c}" opacity=".28"/><ellipse cx="${x.toFixed(1)}" cy="${(y + 9).toFixed(1)}" rx="5" ry="7.5" fill="${c}"/></g><rect x="${(x - 3).toFixed(1)}" y="${(y - 1).toFixed(1)}" width="6" height="5" rx="1" fill="#2b3b2f"/>`;
+  }
+  return s;
+}
+function chandelier(ice) {
+  const body = ice ? 'url(#g-ice)' : 'url(#g-gold)', arm = ice ? '#a9dcff' : '#d9a83a', flame = ice ? '#dff4ff' : '#ffcf4a', drop = ice ? '#e6f7ff' : '#fff3c4';
+  let s = `<line x1="120" y1="0" x2="120" y2="52" stroke="${arm}" stroke-width="4"/>`;
+  s += `<circle cx="120" cy="60" r="10" fill="${body}"/>`;
+  for (const [x, y, d] of [[30,118,'M120 120 Q70 150 30 118'],[75,128,'M120 120 Q95 148 75 128'],[165,128,'M120 120 Q145 148 165 128'],[210,118,'M120 120 Q170 150 210 118']]) {
+    s += `<path d="${d}" stroke="${arm}" stroke-width="6" fill="none" stroke-linecap="round"/>`;
+    s += `<rect x="${x - 6}" y="${y - 30}" width="12" height="28" rx="3" fill="${ice ? '#f3fbff' : '#fff6df'}"/>`;
+    s += `<ellipse class="d-flk" cx="${x}" cy="${y - 38}" rx="5" ry="9" fill="${flame}"/><circle class="d-glow" cx="${x}" cy="${y - 38}" r="16" fill="${flame}" opacity=".25"/>`;
+  }
+  s += `<path d="M96 70 H144 L136 150 Q120 170 104 150Z" fill="${body}"/>`;
+  s += `<path d="M120 150 V170" stroke="${arm}" stroke-width="3"/>`;
+  const drops = ice ? [[40,150,40],[70,156,46],[100,172,48],[120,176,48],[140,172,48],[170,156,46],[200,150,40]] : [[50,146,26],[85,152,30],[120,182,34],[155,152,30],[190,146,26]];
+  for (const [x, y, l] of drops) {
+    s += ice ? `<path d="M${x - 5} ${y - 22} L${x + 5} ${y - 22} L${x} ${y + l - 22}Z" fill="${drop}" stroke="#7fc4f0" stroke-width="1"/>`
+             : `<line x1="${x}" y1="${y - 26}" x2="${x}" y2="${y}" stroke="#d9a83a" stroke-width="1.4"/><path class="d-tw" d="M${x} ${y} l5 9 l-5 9 l-5 -9Z" fill="${drop}"/>`;
+  }
+  if (ice) s += `<g class="d-tw"><path d="${starPath(60,50,6,2.5,4)}" fill="#fff"/><path d="${starPath(184,64,5,2,4)}" fill="#fff"/></g>`;
+  return s;
+}
+function penguin(cx, by, s, scarf) {
+  return `<g transform="translate(${cx} ${by}) scale(${s})">
+   <ellipse cx="0" cy="-34" rx="22" ry="32" fill="#1d2433"/><ellipse cx="0" cy="-28" rx="15" ry="24" fill="#f7f4ea"/>
+   <ellipse cx="-22" cy="-30" rx="6" ry="15" fill="#1d2433" transform="rotate(18 -22 -30)"/><ellipse cx="22" cy="-30" rx="6" ry="15" fill="#1d2433" transform="rotate(-18 22 -30)"/>
+   <circle cx="-7" cy="-48" r="3" fill="#fff"/><circle cx="7" cy="-48" r="3" fill="#fff"/><circle cx="-7" cy="-48" r="1.6" fill="#111"/><circle cx="7" cy="-48" r="1.6" fill="#111"/>
+   <path d="M-5 -42 L5 -42 L0 -35Z" fill="#ff9d2e"/>
+   <ellipse cx="-9" cy="-1" rx="8" ry="3.5" fill="#ff9d2e"/><ellipse cx="9" cy="-1" rx="8" ry="3.5" fill="#ff9d2e"/>
+   ${scarf ? `<path d="M-17 -38 Q0 -30 17 -38 L17 -32 Q0 -24 -17 -32Z" fill="#c23f34"/><rect x="8" y="-34" width="7" height="16" rx="2" fill="#c23f34"/>` : `<path d="M-12 -64 Q0 -84 12 -64Z" fill="#2f7a52"/><circle cx="0" cy="-80" r="4" fill="#fff"/>`}
+  </g>`;
+}
+function gingerman(cx, cy, s) {
+  return `<g transform="translate(${cx} ${cy}) scale(${s})" stroke-linecap="round">
+   <path d="M-14 -6 L-26 4 M14 -6 L26 4 M-7 16 L-12 36 M7 16 L12 36" stroke="#b8733a" stroke-width="12"/>
+   <ellipse cx="0" cy="6" rx="14" ry="16" fill="#b8733a"/><circle cx="0" cy="-20" r="13" fill="#b8733a"/>
+   <path d="M-24 2 q2 -3 4 0 M20 2 q2 -3 4 0 M-13 32 q2 -3 4 0 M9 32 q2 -3 4 0" stroke="#fff" stroke-width="1.8" fill="none"/>
+   <circle cx="-4.5" cy="-22" r="2" fill="#2b1a10"/><circle cx="4.5" cy="-22" r="2" fill="#2b1a10"/>
+   <path d="M-5 -15 Q0 -11 5 -15" stroke="#fff" stroke-width="1.8" fill="none"/>
+   <circle cx="0" cy="0" r="2.4" fill="#c23f34"/><circle cx="0" cy="8" r="2.4" fill="#2f7a52"/><circle cx="0" cy="16" r="2.4" fill="#c23f34"/>
+  </g>`;
+}
+
+/* 30 decoration artworks, drawn in room-pixel units: viewBox = (w*10) x (h*5.6) */
+const ART = {
+ C01: () => `<g fill="none" stroke-linecap="round"><path d="M17 58 V22 Q17 7 29 7 Q40 7 40 18" stroke="#fff" stroke-width="7"/><path d="M17 58 V22 Q17 7 29 7 Q40 7 40 18" stroke="#d2333a" stroke-width="7" stroke-dasharray="5 5"/>
+   <path d="M40 59 V27 Q40 14 50 14 Q57 14 57 22" stroke="#fff" stroke-width="6"/><path d="M40 59 V27 Q40 14 50 14 Q57 14 57 22" stroke="#2f8f4e" stroke-width="6" stroke-dasharray="4 4"/></g>
+   <path d="M14 44 Q28 38 44 46 L40 52 Q28 46 18 50Z" fill="#c23f34"/><circle cx="29" cy="45" r="4" fill="#e04a52"/>`,
+ C02: () => `<circle cx="30" cy="30" r="26" fill="#eaf4ff" opacity=".12"/>${flake(30,30,24,'#fff',3)}${flake(72,62,25,'#eaf4ff',3)}${flake(30,80,16,'#fff',2.6)}<circle cx="30" cy="30" r="4" fill="#fff"/><circle cx="72" cy="62" r="4" fill="#fff"/>`,
+ C03: () => `${bauble(18,52,12,'#d2333a',true,'d-swing')}${bauble(46,70,14,'#2f8f4e',true,'d-swing')}${bauble(73,46,12,'#3a73c4',true,'d-swing')}`,
+ C04: () => `<circle cx="40" cy="42" r="27" fill="none" stroke="#1f6a3c" stroke-width="15"/><circle cx="40" cy="42" r="27" fill="none" stroke="#2f8f4e" stroke-width="9" stroke-dasharray="6 5"/>
+   <g fill="#d2333a"><circle cx="20" cy="26" r="3.6"/><circle cx="24" cy="22" r="3"/><circle cx="60" cy="28" r="3.6"/><circle cx="62" cy="50" r="3.4"/><circle cx="18" cy="56" r="3.4"/><circle cx="40" cy="15" r="3.2"/></g>
+   <path d="M40 66 L24 60 L26 76Z M40 66 L56 60 L54 76Z" fill="#c23f34"/><path d="M38 66 L32 84 M42 66 L48 84" stroke="#c23f34" stroke-width="4"/><circle cx="40" cy="66" r="5" fill="#e04a52"/>`,
+ C05: () => [[4,'#c23f34'],[58,'#2f7a52']].map(([x,c],i) => `<g class="d-swing" style="animation-delay:${-i*.8}s"><line x1="${x+24}" y1="0" x2="${x+24}" y2="10" stroke="#c9b48a" stroke-width="2"/>
+   <path d="M${x+8} 18 H${x+40} V72 Q${x+40} 84 ${x+52} 90 Q${x+64} 98 ${x+52} 112 Q${x+40} 120 ${x+22} 106 Q${x+6} 96 ${x+8} 78Z" fill="${c}"/>
+   <path d="M${x+12} 40 H${x+36} M${x+12} 56 H${x+36}" stroke="#fff" stroke-opacity=".5" stroke-width="3" stroke-dasharray="3 4"/>
+   <rect x="${x+4}" y="8" width="40" height="15" rx="6" fill="#f7f1e3"/></g>`).join(''),
+ C06: () => `<path d="M70 42 Q24 -2 12 30 Q6 64 70 48Z" fill="#c8262e"/><path d="M70 42 Q116 -2 128 30 Q134 64 70 48Z" fill="#c8262e"/>
+   <path d="M70 42 Q36 14 26 32 Q22 50 70 46Z M70 42 Q104 14 114 32 Q118 50 70 46Z" fill="#a51e25"/>
+   <path d="M64 48 L38 108 L50 100 L58 110 L72 52Z" fill="#b8222a"/><path d="M76 48 L102 108 L90 100 L82 110 L68 52Z" fill="#b8222a"/>
+   <rect x="58" y="32" width="24" height="22" rx="7" fill="#e0353d"/><path d="M62 38 Q70 34 78 38" stroke="#fff" stroke-opacity=".4" stroke-width="2" fill="none"/>`,
+ C07: () => `<rect x="6" y="24" width="38" height="30" rx="2" fill="#3a73c4"/><rect x="3" y="17" width="44" height="10" rx="2" fill="#4c86d6"/><rect x="21" y="17" width="8" height="37" fill="#ffcf4a"/>
+   <path d="M25 17 Q12 4 14 14 Q16 20 25 17Z M25 17 Q38 4 36 14 Q34 20 25 17Z" fill="#ffcf4a"/>`,
+ C08: () => [[24,26,16],[70,18,10],[120,30,18],[46,72,12],[96,80,20],[140,96,10],[24,118,14],[72,124,9],[124,128,12]].map(([x,y,r],i) =>
+   `<path class="d-tw" style="animation-delay:${-i*.45}s" d="${starPath(x,y,r)}" fill="${i%3===1?'#fff3c4':'#ffcf4a'}"/>`).join(''),
+ C09: () => `<circle cx="35" cy="37" r="33" fill="#eaf6ff" opacity=".18"/>${flake(35,37,28,'#f5fbff',3.4)}
+   ${[[8,10],[62,12],[10,64],[64,66],[35,4],[35,70],[4,37],[66,37]].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="2.6" fill="#fff" opacity=".85"/>`).join('')}`,
+ C10: () => `<g class="d-swing"><path d="M26 50 Q24 16 34 14 Q44 16 42 50 L46 54 H22Z" fill="url(#g-gold)" transform="rotate(-12 34 34)"/><circle cx="31" cy="56" r="4" fill="#b9821f"/></g>
+   <g class="d-swing" style="animation-delay:-1s"><path d="M38 50 Q36 16 46 14 Q56 16 54 50 L58 54 H34Z" fill="url(#g-gold)" transform="rotate(12 46 34)"/><circle cx="50" cy="56" r="4" fill="#b9821f"/></g>
+   <path d="M40 12 Q24 0 22 10 Q22 18 40 12Z M40 12 Q56 0 58 10 Q58 18 40 12Z" fill="#c23f34"/><circle cx="40" cy="12" r="4" fill="#e04a52"/>
+   <path d="M28 14 Q18 22 10 16 Q18 10 28 14Z M52 14 Q62 22 70 16 Q62 10 52 14Z" fill="#2f8f4e"/>`,
+ C11: () => `${penguin(34,92,1,true)}${penguin(80,92,.82,false)}`,
+ C12: () => `${gingerman(32,56,1.05)}${gingerman(82,62,.9)}`,
+ N01: () => `<path d="M4 18 Q100 140 200 30 Q300 140 396 18" stroke="#24402e" stroke-width="3" fill="none"/>${bulbsOnQuad([4,18],[100,140],[200,30],9,['#ff5d5d','#ffd43b','#69db7c','#4dabf7','#f783ac'])}${bulbsOnQuad([200,30],[300,140],[396,18],9,['#ff5d5d','#ffd43b','#69db7c','#4dabf7','#f783ac'],2)}`,
+ N02: () => `<ellipse cx="60" cy="138" rx="56" ry="7" fill="#c9a24a"/>
+   ${[[12,66,'#f5ead2'],[46,36,'#fff6df'],[82,82,'#f0e0c0']].map(([x,top,c],i)=>`<rect x="${x}" y="${top}" width="26" height="${136-top}" rx="4" fill="${c}"/><path d="M${x} ${top+6} q4 10 8 0 q3 14 7 0" fill="${c}" stroke="#e3d1a8" stroke-width="1"/>
+   <circle class="d-glow" cx="${x+13}" cy="${top-14}" r="16" fill="#ffcf4a" opacity=".22"/><line x1="${x+13}" y1="${top}" x2="${x+13}" y2="${top-4}" stroke="#333" stroke-width="2"/>
+   <path class="d-flk" style="animation-delay:${-i*.3}s" d="M${x+13} ${top-24} Q${x+21} ${top-10} ${x+13} ${top-3} Q${x+5} ${top-10} ${x+13} ${top-24}Z" fill="#ffb02e"/>`).join('')}`,
+ N03: () => `<rect x="4" y="44" width="62" height="44" rx="3" fill="#c23f34"/><rect x="31" y="44" width="8" height="44" fill="#ffcf4a"/><rect x="4" y="60" width="62" height="7" fill="#ffcf4a"/>
+   <rect x="66" y="52" width="50" height="36" rx="3" fill="#2f7a52"/><rect x="87" y="52" width="8" height="36" fill="#f6eedd"/>
+   <rect x="22" y="14" width="44" height="30" rx="3" fill="#3a73c4"/><rect x="40" y="14" width="8" height="30" fill="#f6eedd"/>
+   <path d="M44 14 Q30 0 32 10 Q34 16 44 14Z M44 14 Q58 0 56 10 Q54 16 44 14Z" fill="#f6eedd"/><path d="M91 52 Q80 40 82 48 Q84 54 91 52Z M91 52 Q102 40 100 48 Q98 54 91 52Z" fill="#f6eedd"/>`,
+ N04: () => `<path d="M6 22 Q125 130 250 22 Q375 130 494 22" stroke="#1d5a35" stroke-width="26" fill="none" stroke-linecap="round"/>
+   <path d="M6 22 Q125 130 250 22 Q375 130 494 22" stroke="#2f8f4e" stroke-width="16" fill="none" stroke-dasharray="3 5" stroke-linecap="round"/>
+   ${[[90,62,'#d2333a'],[160,64,'#ffcf4a'],[340,64,'#3a73c4'],[410,62,'#d2333a']].map(([x,y,c])=>`<circle cx="${x}" cy="${y+12}" r="9" fill="${c}"/>`).join('')}
+   ${bauble(125,112,13,'#d2333a',false,'d-swing')}${bauble(375,112,13,'#ffcf4a',false,'d-swing')}
+   ${[14,250,486].map(x=>`<path d="M${x} 22 Q${x-26} 0 ${x-28} 18 Q${x-26} 34 ${x} 24Z M${x} 22 Q${x+26} 0 ${x+28} 18 Q${x+26} 34 ${x} 24Z" fill="#c23f34"/><path d="M${x-3} 26 L${x-14} 56 M${x+3} 26 L${x+14} 56" stroke="#c23f34" stroke-width="6"/><circle cx="${x}" cy="22" r="7" fill="#e04a52"/>`).join('')}`,
+ N05: () => `<ellipse cx="150" cy="95" rx="146" ry="90" fill="#2d5f8f"/><ellipse cx="150" cy="95" rx="126" ry="76" fill="none" stroke="#f1e3c3" stroke-width="6" stroke-dasharray="14 8"/>
+   <ellipse cx="150" cy="95" rx="98" ry="58" fill="#c23f34"/><ellipse cx="150" cy="95" rx="60" ry="35" fill="#f1e3c3"/>
+   <g transform="translate(150 95) scale(1 .6)">${flake(0,0,28,'#2d5f8f',4)}</g>`,
+ N06: () => `<circle class="d-glow" cx="55" cy="40" r="52" fill="url(#g-warm)"/><rect x="51" y="58" width="8" height="166" fill="#3b2a1f"/><ellipse cx="55" cy="227" rx="30" ry="7" fill="#3b2a1f"/>
+   <path d="M22 64 L36 8 H74 L88 64Z" fill="#f4dca4"/><path d="M22 64 L36 8 H44 L34 64Z" fill="#fff" opacity=".35"/><path d="M22 64 H88" stroke="#c9a24a" stroke-width="3"/>`,
+ N07: () => `<rect x="28" y="6" width="34" height="30" rx="3" fill="#1d2433"/><rect x="28" y="28" width="34" height="5" fill="#ffcf4a"/><circle cx="45" cy="6" r="5" fill="#d2333a"/>
+   <rect x="31" y="34" width="28" height="22" rx="3" fill="#f3c9a1"/><circle cx="39" cy="42" r="2" fill="#111"/><circle cx="51" cy="42" r="2" fill="#111"/><circle cx="45" cy="46" r="2.4" fill="#e07a6a"/>
+   <path d="M34 50 Q45 44 56 50 Q45 54 34 50Z" fill="#fff"/><rect x="38" y="52" width="14" height="5" fill="#fff"/>
+   <rect x="24" y="57" width="42" height="36" rx="4" fill="#c23f34"/><path d="M45 57 V93" stroke="#ffcf4a" stroke-width="2"/><g fill="#ffcf4a"><circle cx="40" cy="66" r="2.2"/><circle cx="50" cy="66" r="2.2"/><circle cx="40" cy="78" r="2.2"/><circle cx="50" cy="78" r="2.2"/></g>
+   <rect x="24" y="86" width="42" height="6" fill="#1d2433"/><rect x="14" y="60" width="10" height="28" rx="4" fill="#c23f34"/><rect x="66" y="60" width="10" height="28" rx="4" fill="#c23f34"/>
+   <line x1="80" y1="30" x2="80" y2="92" stroke="#c9ccd6" stroke-width="3"/><rect x="74" y="84" width="12" height="5" fill="#ffcf4a"/>
+   <rect x="28" y="93" width="15" height="30" fill="#f7f1e3"/><rect x="47" y="93" width="15" height="30" fill="#f7f1e3"/><rect x="26" y="118" width="19" height="14" rx="3" fill="#1d2433"/><rect x="45" y="118" width="19" height="14" rx="3" fill="#1d2433"/>`,
+ N08: () => `<ellipse cx="65" cy="70" rx="58" ry="60" fill="url(#g-gold)"/><ellipse cx="65" cy="70" rx="47" ry="49" fill="url(#g-mirror)"/>
+   <path d="M38 52 L58 30 M44 72 L74 38" stroke="#fff" stroke-opacity=".6" stroke-width="5" stroke-linecap="round"/>
+   <path d="M50 12 Q65 -2 80 12 Q72 8 65 14 Q58 8 50 12Z" fill="url(#g-gold)"/><circle cx="65" cy="10" r="5" fill="#d2333a"/>`,
+ N09: () => `<g transform="translate(50 50)">${[0,45,90,135,180,225,270,315].map(a=>`<path d="M0 0 Q8 -16 0 -42 Q-8 -16 0 0Z" fill="#2f7a52" transform="rotate(${a+22})"/>`).join('')}
+   ${[0,45,90,135,180,225,270,315].map(a=>`<path d="M0 0 Q9 -14 0 -36 Q-9 -14 0 0Z" fill="#d2253a" transform="rotate(${a})"/>`).join('')}
+   <g fill="#ffd43b"><circle r="3"/><circle cx="5" cy="3" r="2.4"/><circle cx="-5" cy="2" r="2.4"/><circle cx="1" cy="-5" r="2.4"/></g></g>
+   <path d="M22 88 H78 L70 126 H30Z" fill="url(#g-gold)"/><rect x="18" y="84" width="64" height="9" rx="3" fill="#e8b45a"/>`,
+ N10: () => `<line x1="0" y1="96" x2="380" y2="96" stroke="#6b4a2a" stroke-width="4"/>
+   ${[[10,'#2f7a52'],[120,'#3a73c4']].map(([x,c])=>`<rect x="${x}" y="40" width="96" height="40" rx="5" fill="${c}"/><rect x="${x+8}" y="28" width="26" height="14" rx="2" fill="#ffcf4a"/><rect x="${x+40}" y="22" width="22" height="20" rx="2" fill="#c23f34"/><rect x="${x+66}" y="30" width="22" height="12" rx="2" fill="#f6eedd"/>
+   ${[x+22,x+74].map(w=>`<g class="d-spin"><circle cx="${w}" cy="84" r="11" fill="#2a2a2a"/><path d="M${w-9} 84H${w+9}M${w} 75V93" stroke="#999" stroke-width="2"/></g>`).join('')}<line x1="${x+96}" y1="70" x2="${x+110}" y2="70" stroke="#555" stroke-width="3"/>`).join('')}
+   <rect x="232" y="34" width="92" height="46" rx="6" fill="#c23f34"/><rect x="300" y="12" width="56" height="68" rx="6" fill="#a51e25"/><rect x="310" y="22" width="36" height="22" rx="3" fill="#ffe8a3"/>
+   <rect x="246" y="14" width="18" height="22" fill="#2a2a2a"/><rect x="242" y="10" width="26" height="6" fill="#2a2a2a"/><path d="M356 80 L376 88 L356 88Z" fill="#ffcf4a"/>
+   <g class="d-puff"><circle cx="255" cy="4" r="8" fill="#f2f2f2"/></g><g class="d-puff" style="animation-delay:-1.2s"><circle cx="255" cy="4" r="7" fill="#f2f2f2"/></g>
+   ${[258,300,340].map(w=>`<g class="d-spin"><circle cx="${w}" cy="84" r="${w===340?13:11}" fill="#2a2a2a"/><path d="M${w-9} 84H${w+9}M${w} 75V93" stroke="#ffcf4a" stroke-width="2"/></g>`).join('')}`,
+ P01: () => `<circle class="d-glow" cx="35" cy="38" r="34" fill="url(#g-warm)"/><path d="${starPath(35,38,32,13)}" fill="url(#g-gold)" stroke="#b9821f" stroke-width="1.5"/><path d="${starPath(35,38,15,6)}" fill="#fff6cf"/>
+   <g class="d-tw"><path d="${starPath(8,10,5,1.6,4)}" fill="#fff"/><path d="${starPath(62,64,4,1.4,4)}" fill="#fff"/></g>`,
+ P02: () => `${bauble(20,56,15,'url(#g-gold)',true,'d-swing')}${bauble(50,78,17,'url(#g-gold)',true,'d-swing')}${bauble(80,48,15,'url(#g-gold)',true,'d-swing')}
+   <g class="d-tw"><path d="${starPath(36,30,5,1.6,4)}" fill="#fff"/><path d="${starPath(92,80,4,1.4,4)}" fill="#fff"/></g>`,
+ P03: () => `<path d="M8 66 Q6 100 40 100 H118 Q134 100 136 84 L140 56 H30 Q14 56 8 66Z" fill="#c23f34"/><path d="M30 56 Q24 36 40 30 Q46 46 44 56Z" fill="#a51e25"/>
+   <path d="M2 112 H130 Q148 112 150 98" stroke="url(#g-gold)" stroke-width="6" fill="none" stroke-linecap="round"/><path d="M40 100 V112 M110 100 V112" stroke="#d9a83a" stroke-width="5"/>
+   <path d="M20 70 H128" stroke="#ffcf4a" stroke-width="3"/><path d="M54 56 Q60 20 92 26 Q108 34 100 56Z" fill="#8a6a3a"/><path d="M70 30 Q78 22 86 30" stroke="#5e4523" stroke-width="3" fill="none"/>
+   <path d="M136 70 Q160 62 176 66" stroke="#5e4523" stroke-width="2.5" fill="none"/>
+   <g class="d-swing" style="transform-origin:200px 60px"><ellipse cx="200" cy="66" rx="30" ry="15" fill="#8b5a32"/><rect x="178" y="72" width="7" height="34" rx="3" fill="#7a4d29"/><rect x="214" y="72" width="7" height="34" rx="3" fill="#7a4d29"/>
+   <path d="M222 60 Q232 36 228 26 L238 24 Q240 40 232 62Z" fill="#8b5a32"/><ellipse cx="234" cy="24" rx="11" ry="8" fill="#8b5a32"/>
+   <path d="M230 16 Q222 2 214 6 M226 12 L220 0 M238 16 Q240 2 232 0" stroke="#5e4523" stroke-width="3" fill="none" stroke-linecap="round"/>
+   <circle cx="236" cy="20" r="1.8" fill="#111"/><circle class="a-glow" cx="244" cy="26" r="4.5" fill="#ff3b3b"/></g>`,
+ P04: () => `<path d="M18 104 H92 L100 130 H10Z" fill="#6b3f25"/><rect x="22" y="100" width="66" height="8" rx="3" fill="#8a5632"/>
+   <circle cx="55" cy="58" r="46" fill="#bfe0ff" opacity=".45"/>
+   <g clip-path="url(#cp-globe)"><rect x="0" y="84" width="110" height="30" fill="#f4f8ff"/><path d="M55 40 L70 72 H40Z M55 54 L74 86 H36Z" fill="#2f7a52"/><rect x="51" y="86" width="8" height="8" fill="#6b3f25"/>
+    <g class="d-fall">${[[20,30],[40,10],[78,24],[90,50],[30,60],[66,40],[50,22],[84,70],[16,80]].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="2" fill="#fff"/>`).join('')}</g>
+    <g class="d-fall" style="animation-delay:-2s">${[[26,18],[60,6],[88,30],[12,50],[70,64]].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="1.6" fill="#fff"/>`).join('')}</g></g>
+   <circle cx="55" cy="58" r="46" fill="url(#g-globe)" stroke="#e6f2ff" stroke-width="2"/><path d="M28 34 Q36 20 52 16" stroke="#fff" stroke-width="5" stroke-linecap="round" fill="none" opacity=".8"/>`,
+ P05: () => chandelier(false),
+ P06: () => `<ellipse cx="85" cy="268" rx="60" ry="10" fill="#3b2a1f"/><path d="M30 246 H140 L128 272 H42Z" fill="url(#g-gold)"/>
+   <path class="d-flk" d="M85 6 Q140 90 126 170 Q118 236 85 248 Q52 236 44 170 Q30 90 85 6Z" fill="url(#g-magic)" opacity=".9"/>
+   <path class="d-flk" style="animation-delay:-.4s" d="M85 70 Q118 130 110 190 Q104 236 85 244 Q66 236 60 190 Q52 130 85 70Z" fill="#ffe3ff" opacity=".7"/>
+   <path class="d-flk" style="animation-delay:-.7s" d="M85 140 Q100 180 96 214 Q92 240 85 244 Q78 240 74 214 Q70 180 85 140Z" fill="#fff"/>
+   <g class="d-tw">${[[40,60],[130,90],[30,150],[142,40],[70,30],[120,200]].map(([x,y])=>`<path d="${starPath(x,y,6,2,4)}" fill="#fff"/>`).join('')}</g>`,
+ P07: () => chandelier(true),
+ P08: () => `<rect x="120" y="186" width="20" height="22" fill="#6b3f25"/>
+   <path d="M130 14 L216 196 H44Z" fill="url(#g-rainbow)"/><path d="M130 14 L216 196 H44Z" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="2"/>
+   <path d="M80 120 Q130 140 184 112 M66 160 Q130 180 200 150 M100 76 Q130 90 160 72" stroke="#fff" stroke-width="3" fill="none" stroke-dasharray="2 8" stroke-linecap="round"/>
+   <g>${[[96,98,'#fff'],[150,120,'#fff6b0'],[110,150,'#fff'],[170,170,'#ffe0f0'],[84,176,'#fff'],[130,60,'#fff6b0'],[140,158,'#fff']].map(([x,y,c],i)=>`<circle class="d-tw" style="animation-delay:${-i*.3}s" cx="${x}" cy="${y}" r="4" fill="${c}"/>`).join('')}</g>
+   <path class="d-tw" d="${starPath(130,14,14,6)}" fill="url(#g-gold)"/>`
+};
+function artSVG(id, extra = '') {
+  const c = catItem(id), W = c.w * 10, H = Math.round(c.h * 5.6);
+  const draw = ART[id] ? ART[id]() : `<rect width="${W}" height="${H}" rx="6" fill="#c23f34"/>`;
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false" ${extra}>${draw}</svg>`;
+}
+
+/* ---------------- avatars (12, animated, spec 2.2) ---------------- */
+const AVATARS = [
+ ['elf','Elf'],['santa','Santa'],['mrs_claus','Mrs. Claus'],['reindeer','Reindeer'],['snowman','Snowman'],['penguin','Penguin'],
+ ['gingerbread','Gingerbread Man'],['grinch','Grinch'],['polar_bear','Polar Bear'],['angel','Angel'],['nutcracker','Nutcracker'],['elf_cat','Elf Cat']
+];
+const eyes = (y = 50, dx = 8, r = 2.8, c = '#222') => `<g class="a-blink"><circle cx="${50 - dx}" cy="${y}" r="${r}" fill="${c}"/><circle cx="${50 + dx}" cy="${y}" r="${r}" fill="${c}"/></g>`;
+const AV_ART = {
+ elf: `<g class="a-bob"><path d="M30 54 L10 44 L28 64Z M70 54 L90 44 L72 64Z" fill="#f2c29b"/><circle cx="50" cy="58" r="23" fill="#f6cfa8"/>${eyes(56,8)}
+   <circle cx="37" cy="64" r="4" fill="#f29b9b" opacity=".7"/><circle cx="63" cy="64" r="4" fill="#f29b9b" opacity=".7"/><path d="M42 67 Q50 75 58 67" stroke="#7a3a2a" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+   <g class="a-wig"><path d="M27 46 Q34 12 78 8 Q62 24 73 46Z" fill="#2f8f4e"/><circle cx="80" cy="8" r="6" fill="#ffcf4a"/></g><rect x="25" y="42" width="50" height="9" rx="4.5" fill="#c23f34"/>
+   <path d="M34 84 Q50 92 66 84 L70 100 H30Z" fill="#2f8f4e"/></g>`,
+ santa: `<g class="a-bob"><circle cx="50" cy="52" r="22" fill="#f6cfa8"/><path d="M26 56 Q28 92 50 94 Q72 92 74 56 Q66 70 50 70 Q34 70 26 56Z" fill="#fbfbf8"/>
+   ${eyes(48,8)}<circle cx="37" cy="56" r="4" fill="#f08a8a" opacity=".8"/><circle cx="63" cy="56" r="4" fill="#f08a8a" opacity=".8"/><circle cx="50" cy="56" r="4.5" fill="#e98a7a"/>
+   <path d="M40 64 Q50 60 60 64 Q50 70 40 64Z" fill="#fff"/><path d="M44 72 Q50 78 56 72" stroke="#a33" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+   <g class="a-wig"><path d="M28 40 Q40 6 74 18 Q84 26 84 40Z" fill="#c23f34"/><circle cx="86" cy="42" r="6" fill="#fff"/></g><rect x="24" y="36" width="52" height="10" rx="5" fill="#fff"/></g>`,
+ mrs_claus: `<g class="a-bob"><circle cx="50" cy="20" r="11" fill="#eee9e2"/><circle cx="50" cy="52" r="23" fill="#f6cfa8"/><path d="M27 50 Q26 28 50 28 Q74 28 73 50 Q68 36 50 36 Q32 36 27 50Z" fill="#eee9e2"/>
+   <g fill="none" stroke="#a8742a" stroke-width="2"><circle cx="41" cy="52" r="7"/><circle cx="59" cy="52" r="7"/><path d="M48 52 H52"/></g>${eyes(52,9,2.4)}
+   <circle cx="35" cy="62" r="4" fill="#f29b9b" opacity=".75"/><circle cx="65" cy="62" r="4" fill="#f29b9b" opacity=".75"/><path d="M42 66 Q50 73 58 66" stroke="#b0303a" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+   <path d="M28 82 Q50 72 72 82 L76 100 H24Z" fill="#c23f34"/><path d="M40 78 Q50 86 60 78" stroke="#fff" stroke-width="4" fill="none"/>
+   <g class="a-wave"><circle cx="82" cy="72" r="8" fill="#c88a4a"/><circle cx="79" cy="70" r="1.4" fill="#5a3a1a"/><circle cx="84" cy="75" r="1.4" fill="#5a3a1a"/></g></g>`,
+ reindeer: `<g class="a-bob"><g class="a-tilt"><path d="M34 34 Q26 16 16 12 M28 24 L18 26 M66 34 Q74 16 84 12 M72 24 L82 26" stroke="#7a5230" stroke-width="5" stroke-linecap="round" fill="none"/></g>
+   <ellipse cx="28" cy="44" rx="9" ry="5" fill="#9a6a3e" transform="rotate(-25 28 44)"/><ellipse cx="72" cy="44" rx="9" ry="5" fill="#9a6a3e" transform="rotate(25 72 44)"/>
+   <ellipse cx="50" cy="56" rx="21" ry="25" fill="#a8743f"/><ellipse cx="50" cy="70" rx="13" ry="10" fill="#d9b48a"/>${eyes(50,9)}
+   <circle class="a-glow" cx="50" cy="66" r="7" fill="#ff3b3b"/><circle cx="48" cy="64" r="2" fill="#fff" opacity=".7"/><path d="M44 76 Q50 80 56 76" stroke="#5a3a1a" stroke-width="2" fill="none" stroke-linecap="round"/></g>`,
+ snowman: `<g class="a-bob"><circle cx="50" cy="88" r="22" fill="#f7fbff"/><circle cx="50" cy="52" r="20" fill="#fbfdff"/>${eyes(48,7,2.6,'#222')}
+   <path d="M50 54 L66 58 L50 59Z" fill="#ff8a2a"/><g fill="#333"><circle cx="42" cy="63" r="1.6"/><circle cx="47" cy="66" r="1.6"/><circle cx="53" cy="66" r="1.6"/><circle cx="58" cy="63" r="1.6"/></g>
+   <path d="M32 70 Q50 78 68 70 L68 76 Q50 84 32 76Z" fill="#c23f34"/><rect class="a-scarf" x="58" y="74" width="8" height="18" rx="3" fill="#c23f34"/>
+   <g class="a-tilt"><rect x="34" y="28" width="32" height="6" rx="2" fill="#222"/><rect x="39" y="8" width="22" height="22" rx="2" fill="#222"/><rect x="39" y="23" width="22" height="4" fill="#c23f34"/></g></g>`,
+ penguin: `<g class="a-sway"><ellipse cx="50" cy="60" rx="27" ry="34" fill="#1d2433"/><ellipse cx="50" cy="66" rx="18" ry="25" fill="#f7f4ea"/>
+   <ellipse class="a-flap" cx="24" cy="64" rx="7" ry="16" fill="#1d2433"/><ellipse class="a-flap2" cx="76" cy="64" rx="7" ry="16" fill="#1d2433"/>
+   <circle cx="42" cy="44" r="5" fill="#fff"/><circle cx="58" cy="44" r="5" fill="#fff"/>${eyes(44,8,2.4)}<path d="M44 52 L56 52 L50 60Z" fill="#ff9d2e"/>
+   <ellipse cx="40" cy="94" rx="9" ry="4" fill="#ff9d2e"/><ellipse cx="60" cy="94" rx="9" ry="4" fill="#ff9d2e"/>
+   <path d="M34 28 Q50 6 66 28Z" fill="#c23f34"/><circle cx="50" cy="10" r="4.5" fill="#fff"/><rect x="32" y="26" width="36" height="6" rx="3" fill="#fff"/></g>`,
+ gingerbread: `<g class="a-hop" stroke-linecap="round"><path d="M32 54 L16 64 M68 54 L84 64 M42 78 L34 96 M58 78 L66 96" stroke="#b8733a" stroke-width="13"/>
+   <ellipse cx="50" cy="64" rx="19" ry="20" fill="#b8733a"/><circle cx="50" cy="32" r="18" fill="#b8733a"/>
+   <path d="M12 62 q3 -4 6 0 M82 62 q3 -4 6 0 M30 94 q3 -4 6 0 M64 94 q3 -4 6 0" stroke="#fff" stroke-width="2.2" fill="none"/>
+   ${eyes(29,6,2.6,'#2b1a10')}<path d="M43 38 Q50 44 57 38" stroke="#fff" stroke-width="2.4" fill="none"/>
+   <circle cx="50" cy="58" r="3" fill="#c23f34"/><circle cx="50" cy="68" r="3" fill="#2f7a52"/><path d="M38 50 H62" stroke="#fff" stroke-width="2" stroke-dasharray="3 3"/></g>`,
+ grinch: `<g class="a-bob"><path d="M24 40 Q18 36 16 46 Q22 48 28 48Z M76 40 Q82 36 84 46 Q78 48 72 48Z" fill="#7fbf3a"/>
+   <path d="M26 50 Q26 26 50 26 Q74 26 74 50 Q74 80 50 82 Q26 80 26 50Z" fill="#8fcf4a"/><path d="M30 40 Q36 34 44 38 M56 38 Q64 34 70 40" stroke="#4a6a1a" stroke-width="3" fill="none" class="a-brow"/>
+   <g class="a-blink"><ellipse cx="40" cy="48" rx="5" ry="3.6" fill="#ffe14a"/><ellipse cx="60" cy="48" rx="5" ry="3.6" fill="#ffe14a"/><circle cx="41" cy="48" r="2" fill="#b0301a"/><circle cx="61" cy="48" r="2" fill="#b0301a"/></g>
+   <path d="M34 64 Q50 60 68 56 Q62 72 50 72 Q40 72 34 64Z" fill="#3a2a1a"/><path d="M38 64 Q50 62 64 58" stroke="#fff" stroke-width="2" fill="none"/>
+   <g class="a-wig"><path d="M30 30 Q36 6 66 14 Q58 4 86 22 Q74 20 70 30Z" fill="#c23f34"/><circle cx="88" cy="22" r="5" fill="#fff"/></g><rect x="28" y="26" width="44" height="8" rx="4" fill="#fff"/></g>`,
+ polar_bear: `<g class="a-bob"><circle cx="30" cy="34" r="9" fill="#f4f6fa"/><circle cx="70" cy="34" r="9" fill="#f4f6fa"/><circle cx="30" cy="34" r="4" fill="#d9dde6"/><circle cx="70" cy="34" r="4" fill="#d9dde6"/>
+   <circle cx="50" cy="54" r="25" fill="#f7f9fc"/><ellipse cx="50" cy="64" rx="12" ry="9" fill="#eceff5"/>${eyes(50,9,2.6)}<ellipse cx="50" cy="60" rx="5" ry="3.6" fill="#222"/>
+   <path d="M45 67 Q50 71 55 67" stroke="#333" stroke-width="2" fill="none" stroke-linecap="round"/>
+   <path d="M28 76 Q50 86 72 76 L72 84 Q50 94 28 84Z" fill="#2f7a52"/><rect class="a-scarf" x="62" y="80" width="9" height="18" rx="3" fill="#2f7a52"/><path d="M64 86 H70 M64 92 H70" stroke="#fff" stroke-width="2"/></g>`,
+ angel: `<ellipse class="a-float" cx="50" cy="14" rx="16" ry="5" fill="none" stroke="#ffcf4a" stroke-width="3.5"/>
+   <g class="a-bob"><path class="a-flap" d="M30 66 Q4 54 8 82 Q20 80 34 76Z" fill="#fff" opacity=".95"/><path class="a-flap2" d="M70 66 Q96 54 92 82 Q80 80 66 76Z" fill="#fff" opacity=".95"/>
+   <path d="M28 52 Q28 26 50 26 Q72 26 72 52 Q74 70 66 74 L34 74 Q26 70 28 52Z" fill="#f2c14e"/><circle cx="50" cy="52" r="18" fill="#f6d8b8"/>${eyes(50,7,2.4)}
+   <circle cx="39" cy="58" r="3.4" fill="#f29b9b" opacity=".7"/><circle cx="61" cy="58" r="3.4" fill="#f29b9b" opacity=".7"/><path d="M44 61 Q50 66 56 61" stroke="#a3443a" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+   <path d="M36 72 Q50 66 64 72 L72 100 H28Z" fill="#fdf6e8"/></g>`,
+ nutcracker: `<g class="a-bob"><rect x="33" y="4" width="34" height="30" rx="3" fill="#1d2433"/><rect x="33" y="26" width="34" height="5" fill="#ffcf4a"/><circle cx="50" cy="6" r="5" fill="#d2333a"/>
+   <rect x="34" y="31" width="32" height="36" rx="5" fill="#f3c9a1"/>${eyes(42,7,2.4)}<circle cx="50" cy="49" r="3" fill="#e07a6a"/>
+   <path d="M38 54 Q50 46 62 54 Q50 58 38 54Z" fill="#fff"/><g class="a-chomp"><rect x="40" y="58" width="20" height="9" rx="2" fill="#fff"/><path d="M42 61 H58" stroke="#c0a080" stroke-width="1.4"/></g>
+   <rect x="28" y="70" width="44" height="30" rx="5" fill="#c23f34"/><path d="M50 70 V100" stroke="#ffcf4a" stroke-width="2.5"/><circle cx="44" cy="80" r="2.4" fill="#ffcf4a"/><circle cx="56" cy="80" r="2.4" fill="#ffcf4a"/></g>`,
+ elf_cat: `<g class="a-bob"><path class="a-swish" d="M70 86 Q94 80 88 60 Q86 52 80 56" stroke="#f0a04a" stroke-width="7" fill="none" stroke-linecap="round"/>
+   <path d="M28 44 L26 22 L44 34Z M72 44 L74 22 L56 34Z" fill="#f0a04a"/><path d="M31 38 L30 28 L39 34Z M69 38 L70 28 L61 34Z" fill="#ffc9b0"/>
+   <ellipse cx="50" cy="56" rx="25" ry="22" fill="#f6b25a"/><path d="M40 38 Q44 46 40 52 M60 38 Q56 46 60 52 M50 36 V44" stroke="#d98a2e" stroke-width="3" fill="none" stroke-linecap="round"/>
+   <g class="a-blink"><ellipse cx="41" cy="55" rx="3.4" ry="4.4" fill="#2a4a1a"/><ellipse cx="59" cy="55" rx="3.4" ry="4.4" fill="#2a4a1a"/></g>
+   <path d="M47 62 L53 62 L50 65Z" fill="#e0707a"/><path d="M44 68 Q47 71 50 67 Q53 71 56 68" stroke="#7a3a2a" stroke-width="2" fill="none" stroke-linecap="round"/>
+   <path d="M28 62 L16 60 M28 66 L16 68 M72 62 L84 60 M72 66 L84 68" stroke="#7a5a3a" stroke-width="1.4"/>
+   <g class="a-wig"><path d="M30 38 Q38 8 70 4 Q60 20 70 38Z" fill="#2f8f4e"/><circle cx="72" cy="4" r="5" fill="#ffcf4a"/></g><rect x="28" y="34" width="44" height="8" rx="4" fill="#c23f34"/>
+   <path d="M34 80 Q50 88 66 80 L68 100 H32Z" fill="#2f8f4e"/></g>`
+};
+function avatarKey(v) {
+  if (v === null || v === undefined) return 'elf';
+  if (typeof v === 'number' || /^\d+$/.test(String(v))) { const i = +v; return (AVATARS[i - 1] || AVATARS[i] || AVATARS[0])[0]; }
+  const k = String(v).toLowerCase().replace(/[\s.-]+/g, '_').replace(/_+$/, '');
+  return AV_ART[k] ? k : (AVATARS.find(a => a[1].toLowerCase() === String(v).toLowerCase()) || AVATARS[0])[0];
+}
+const avatarName = v => (AVATARS.find(a => a[0] === avatarKey(v)) || AVATARS[0])[1];
+function avatarHTML(v, cls = '') {
+  return `<div class="avatar ${cls}" role="img" aria-label="${esc(avatarName(v))} avatar"><svg viewBox="0 0 100 100" aria-hidden="true">${AV_ART[avatarKey(v)]}</svg></div>`;
+}
+
+/* ---------------- base room scene (spec 2.5): window, fireplace, tree, sofa, TV, carpet ---------------- */
+const PIN = {x: 83.0, y: 33.9, rx: 2.4, ry: 4.2}; // pinwheel center & half-size in % of the room
+const SCENE_SVG = `<svg class="scene-bg" viewBox="0 0 1000 560" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+ <rect width="1000" height="410" fill="url(#g-wall)"/><rect width="1000" height="300" fill="url(#p-stripe)"/>
+ <rect width="1000" height="14" fill="#172c2a"/><rect y="14" width="1000" height="4" fill="#d8c7a0" opacity=".25"/>
+ <rect y="300" width="1000" height="104" fill="#1b302d"/><rect y="296" width="1000" height="7" fill="#d8c7a0" opacity=".35"/>
+ <g stroke="#d8c7a0" stroke-opacity=".12" stroke-width="2" fill="none">${[20,220,420,620,820].map(x => `<rect x="${x}" y="318" width="160" height="70" rx="4"/>`).join('')}</g>
+ <rect y="410" width="1000" height="150" fill="url(#g-floor)"/>
+ <g stroke="#3a2012" stroke-width="2" opacity=".45"><line x1="0" y1="444" x2="1000" y2="444"/><line x1="0" y1="482" x2="1000" y2="482"/><line x1="0" y1="522" x2="1000" y2="522"/>
+  <line x1="140" y1="410" x2="140" y2="444"/><line x1="520" y1="410" x2="520" y2="444"/><line x1="860" y1="410" x2="860" y2="444"/><line x1="300" y1="444" x2="300" y2="482"/><line x1="700" y1="444" x2="700" y2="482"/><line x1="80" y1="482" x2="80" y2="522"/><line x1="460" y1="482" x2="460" y2="522"/><line x1="920" y1="482" x2="920" y2="522"/><line x1="250" y1="522" x2="250" y2="560"/><line x1="640" y1="522" x2="640" y2="560"/></g>
+ <rect y="402" width="1000" height="10" fill="#e9dcc0" opacity=".45"/>
+ <!-- window -->
+ <rect x="78" y="58" width="194" height="226" rx="6" fill="#e9dcc0"/><rect x="90" y="70" width="170" height="202" fill="url(#g-sky)"/>
+ <g clip-path="url(#cp-win)"><circle cx="222" cy="104" r="15" fill="#f4ecd0"/><circle cx="229" cy="99" r="13" fill="#11224a"/>
+  <g fill="#fff">${[[110,90],[150,84],[196,132],[120,140],[240,150],[170,110]].map(([x,y]) => `<circle class="tw" style="animation-delay:-${(x % 7) / 3}s" cx="${x}" cy="${y}" r="1.4"/>`).join('')}</g>
+  <path d="M90 246 Q140 226 180 244 T262 240 V272 H90Z" fill="#dfe8f2"/><path d="M120 246 l10 -26 l10 26Z M210 244 l12 -32 l12 32Z" fill="#2c5a44"/>
+  <g class="wsnow" fill="#fff">${[[100,0,1.8],[130,-60,1.4],[160,-20,2],[190,-90,1.5],[220,-40,1.8],[250,-120,1.3],[115,-150,1.6],[175,-170,1.4],[235,-200,1.7]].map(([x,y,r],i) => `<circle cx="${x}" cy="${70 + y * .2}" r="${r}" style="animation-delay:-${i * .8}s"/>`).join('')}</g></g>
+ <rect x="173" y="70" width="5" height="202" fill="#e9dcc0"/><rect x="90" y="168" width="170" height="5" fill="#e9dcc0"/><rect x="68" y="280" width="214" height="11" rx="3" fill="#d8c7a0"/>
+ <rect x="48" y="44" width="254" height="7" rx="3.5" fill="#b08d57"/><circle cx="48" cy="47" r="6" fill="#c9a24a"/><circle cx="302" cy="47" r="6" fill="#c9a24a"/>
+ <path d="M54 50 H112 Q100 160 118 246 Q98 300 62 306 Q50 200 54 50Z" fill="url(#g-curtain)"/><path d="M296 50 H238 Q250 160 232 246 Q252 300 288 306 Q300 200 296 50Z" fill="url(#g-curtain)"/>
+ <rect x="100" y="236" width="24" height="8" rx="3" fill="#ffcf7f" transform="rotate(-18 112 240)"/><rect x="226" y="236" width="24" height="8" rx="3" fill="#ffcf7f" transform="rotate(18 238 240)"/>
+ <!-- fireplace -->
+ <ellipse class="hearth" cx="500" cy="440" rx="190" ry="46" fill="url(#g-glow)"/>
+ <rect x="388" y="200" width="224" height="206" fill="url(#p-brick)"/><rect x="372" y="186" width="256" height="17" rx="3" fill="#e4d6b8"/><rect x="380" y="203" width="240" height="6" fill="#c7b693"/>
+ <path d="M432 406 V292 Q500 244 568 292 V406Z" fill="#1b1210"/>
+ <circle class="hearth" cx="500" cy="372" r="70" fill="url(#g-glow)"/>
+ <g><path class="fl" d="M470 396 Q458 350 482 322 Q480 350 494 360 Q492 330 506 304 Q512 342 530 356 Q534 334 526 320 Q552 350 534 396Z" fill="#ff7a1f"/>
+  <path class="fl b" d="M480 396 Q474 364 492 346 Q494 366 504 370 Q506 350 516 338 Q526 366 524 396Z" fill="#ffb432"/>
+  <path class="fl c" d="M490 396 Q488 376 500 364 Q510 378 512 396Z" fill="#fff0a8"/></g>
+ <rect x="456" y="392" width="92" height="12" rx="5" fill="#5b3a22" transform="rotate(-4 502 398)"/><rect x="462" y="394" width="80" height="11" rx="5" fill="#6e4628" transform="rotate(5 502 400)"/>
+ <rect x="372" y="404" width="256" height="12" rx="2" fill="#8e7d65"/>
+ <!-- TV on stand -->
+ <rect x="636" y="336" width="138" height="68" rx="5" fill="#3b2a1f"/><rect x="644" y="346" width="58" height="22" rx="3" fill="#4a3526"/><rect x="708" y="346" width="58" height="22" rx="3" fill="#4a3526"/>
+ <rect x="644" y="374" width="122" height="22" rx="3" fill="#4a3526"/><rect x="642" y="402" width="8" height="8" fill="#2a1d14"/><rect x="760" y="402" width="8" height="8" fill="#2a1d14"/>
+ <rect x="698" y="318" width="14" height="18" fill="#222"/><rect x="680" y="330" width="50" height="6" rx="3" fill="#222"/>
+ <rect x="642" y="232" width="126" height="86" rx="7" fill="#151515"/><rect class="tvs" x="650" y="240" width="110" height="70" fill="url(#g-tv)"/>
+ <g clip-path="url(#cp-tv)"><path d="M650 296 Q690 282 720 292 T760 288 V310 H650Z" fill="#eaf2fb"/><path d="M700 292 l9 -24 l9 24Z" fill="#2f7a52"/><circle cx="738" cy="256" r="6" fill="#fff6cf"/>
+  <g class="wsnow" fill="#fff">${[[660,-30],[680,-80],[700,-10],[720,-60],[740,-100],[755,-40]].map(([x,y],i) => `<circle cx="${x}" cy="${240 + y * .2}" r="1.2" style="animation-delay:-${i * 1.1}s;animation-duration:5s"/>`).join('')}</g></g>
+ <circle cx="760" cy="313" r="2" fill="#5fd08e"/>
+ <!-- pinwheel toy: on the wall, half-hidden behind the tree (spec section 8) -->
+ <g class="pinwheel" id="pinwheel"><line x1="830" y1="190" x2="830" y2="262" stroke="#c9a24a" stroke-width="4" stroke-linecap="round"/>
+  <g class="pw-rot"><circle cx="830" cy="190" r="24" fill="none"/>
+   <g class="pw-blades"><path d="M830 190 L830 166 Q846 170 830 190Z" fill="#ff5d5d"/><path d="M830 190 L854 190 Q850 206 830 190Z" fill="#ffd43b"/><path d="M830 190 L830 214 Q814 210 830 190Z" fill="#4dabf7"/><path d="M830 190 L806 190 Q810 174 830 190Z" fill="#69db7c"/></g>
+   <g class="pw-mk"><circle cx="830" cy="190" r="23" fill="#b3121b"/><circle cx="830" cy="190" r="23" fill="none" stroke="#111" stroke-width="2.5"/>
+    <circle cx="830" cy="190" r="14" fill="none" stroke="#111" stroke-width="1.6"/>
+    ${[0,120,240].map(a => `<path d="M830 190 Q846 176 838 166 Q852 174 848 188 Q842 198 830 190Z" fill="#111" transform="rotate(${a} 830 190)"/>`).join('')}
+    <circle cx="830" cy="190" r="5" fill="#111"/></g></g>
+  <circle cx="830" cy="190" r="3.2" fill="#f6eedd"/></g>
+ <!-- christmas tree -->
+ <rect x="870" y="410" width="20" height="26" fill="#5b3a22"/><path d="M846 432 H914 L906 470 H854Z" fill="#c23f34"/><rect x="842" y="428" width="76" height="9" rx="3" fill="#d9534a"/>
+ <path d="M880 230 L978 420 H782Z" fill="#1f5a3c"/><path d="M880 150 L960 312 H800Z" fill="#256b47"/><path d="M880 88 L940 214 H820Z" fill="#2f7a52"/>
+ <path d="M808 402 Q880 380 958 398 M820 300 Q880 284 942 296 M836 206 Q880 194 926 204" stroke="#ffcf7f" stroke-width="2" fill="none" opacity=".6"/>
+ <g>${[[840,398,'#ff5d5d'],[880,388,'#ffd43b'],[925,396,'#4dabf7'],[850,298,'#69db7c'],[895,292,'#ff5d5d'],[930,300,'#ffd43b'],[858,204,'#4dabf7'],[902,200,'#ff5d5d'],[870,340,'#ffd43b'],[915,350,'#69db7c'],[880,250,'#f783ac'],[842,352,'#4dabf7']].map(([x,y,c],i) => `<circle class="tw" style="animation-delay:-${i * .35}s" cx="${x}" cy="${y}" r="5" fill="${c}"/>`).join('')}</g>
+ <!-- sofa -->
+ <rect x="22" y="320" width="300" height="92" rx="28" fill="#7c2a33"/><rect x="40" y="334" width="128" height="60" rx="18" fill="#8a3039"/><rect x="176" y="334" width="128" height="60" rx="18" fill="#8a3039"/>
+ <rect x="30" y="388" width="284" height="44" rx="14" fill="#93343f"/><rect x="6" y="352" width="50" height="94" rx="22" fill="#6e2430"/><rect x="288" y="352" width="50" height="94" rx="22" fill="#6e2430"/>
+ <rect x="56" y="350" width="42" height="40" rx="10" fill="#2f7a52" transform="rotate(-8 77 370)"/><path d="M62 360 L92 380 M92 360 L62 380" stroke="#ffcf7f" stroke-width="2" opacity=".6" transform="rotate(-8 77 370)"/>
+ <rect x="28" y="444" width="10" height="16" rx="2" fill="#3b2a1f"/><rect x="306" y="444" width="10" height="16" rx="2" fill="#3b2a1f"/>
+ <!-- carpet -->
+ <ellipse cx="520" cy="496" rx="250" ry="48" fill="#8a2b2b"/><ellipse cx="520" cy="496" rx="226" ry="38" fill="none" stroke="#e0c27a" stroke-width="3" stroke-dasharray="10 7"/><ellipse cx="520" cy="496" rx="150" ry="22" fill="#a23535"/>
+</svg>`;
+
+/* ---------------- state ---------------- */
+const S = {
+  admin: !!localStorage.getItem(ADMIN_KEY),
+  st: null, screen: null, view: 'room', offset: 0, recvAt: 0,
+  catalog: null, pollTimer: null, inflight: false, lastPhase: null,
+  drag: null, pending: new Map(), saveTimer: null, lastSave: 0, saving: false, layoutGen: 0,
+  selected: null, pw: {since: 0, spin: false, timer: null},
+  chal: null, gallery: null, results: null, adminSt: null, drumShown: false
+};
+
+/* ---------------- API ---------------- */
+class ApiError extends Error {
+  constructor(status, detail, body) {
+    super(detail || ('HTTP ' + status));
+    this.status = status; this.detail = detail; this.body = body;
+    this.code = body && (body.code || (body.detail && body.detail.code));
+    this.missing = status === 0 || status === 405 || status === 501 || status === 502 || status === 503 || (status === 404 && (!detail || detail === 'Not Found'));
+  }
+}
+function detailOf(d) {
+  if (!d) return '';
+  const x = d.detail ?? d.message ?? d.error;
+  if (typeof x === 'string') return x;
+  if (Array.isArray(x)) return x.map(e => e.msg || e.message || '').filter(Boolean).join(' ');
+  if (x && typeof x === 'object') return x.message || x.detail || '';
+  return '';
+}
+async function api(method, path, body, opts = {}) {
+  const token = localStorage.getItem(opts.admin ? ADMIN_KEY : TOKEN_KEY);
+  const headers = {'Accept': 'application/json', ...(opts.headers || {})};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (token && token !== 'cookie') headers['Authorization'] = 'Bearer ' + token; // 'cookie' = httpOnly-cookie session marker
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), opts.timeout || 12000);
+  let res;
+  try {
+    res = await fetch(path, {method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, credentials: 'same-origin', cache: 'no-store', signal: ctl.signal});
+  } catch (e) { clearTimeout(t); netState(false); throw new ApiError(0, 'network'); }
+  clearTimeout(t);
+  if (opts.raw && res.ok) { netState(true); return res; }
+  let data = null;
+  if ((res.headers.get('content-type') || '').includes('json')) { try { data = await res.json(); } catch (e) { data = null; } }
+  if (!res.ok) {
+    const err = new ApiError(res.status, detailOf(data) || res.statusText, data);
+    netState(!err.missing);
+    if (res.status === 401 && !opts.noAuthRedirect) sessionLost(err, !!opts.admin);
+    throw err;
+  }
+  netState(true);
+  return data ?? {};
+}
+function netState(ok) { $('#netbar').hidden = ok; }
+
+/* ---------------- time / normalizers ---------------- */
+function toMs(v) {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v === 'number' || /^\d+(\.\d+)?$/.test(String(v))) { const n = +v; return n > 1e12 ? n : n * 1000; }
+  const p = Date.parse(v); return isNaN(p) ? null : p;
+}
+const serverNow = () => Date.now() + S.offset;
+function normItem(r) {
+  const x = num(r.x), y = num(r.y);
+  return {iid: r.item_instance_id ?? r.instance_id ?? r.id, item: r.item_id ?? r.catalog_id ?? r.item, x, y, z: num(r.z) ?? 0,
+          placed: r.placed !== undefined ? !!r.placed : (x !== null && y !== null)};
+}
+function normState(r) {
+  const me = r.me || r.participant || r.profile || {};
+  const counts = r.counts || {};
+  return {
+    phase: String(r.phase || 'lobby').toLowerCase(),
+    serverTime: toMs(r.server_time ?? r.server_now ?? r.now),
+    endsAt: toMs(r.ends_at ?? r.decorate_ends_at ?? r.game_ends_at ?? r.deadline),
+    cdEndsAt: toMs(r.countdown_ends_at),
+    remaining: num(r.time_remaining ?? r.remaining_seconds ?? r.seconds_remaining),
+    cdRemaining: num(r.countdown_remaining),
+    wallet: num(r.wallet ?? me.wallet),
+    layout: (r.layout ?? r.items ?? r.inventory ?? me.layout ?? []).map(normItem),
+    me: {name: me.display_name ?? me.name ?? '', section: me.section ?? '', avatar: me.avatar_id ?? me.avatar ?? null,
+         join: num(me.join_number ?? r.join_number),
+         profile: !!(me.profile_created ?? me.created_profile ?? r.profile_created ?? me.display_name),
+         shared: !!(me.shared ?? r.shared)},
+    lobbyCount: num(r.lobby_count ?? counts.lobby ?? counts.players ?? r.player_count ?? r.players_count),
+    sections: Array.isArray(r.sections) && r.sections.length ? r.sections : ['A', 'B', 'C', 'D']
+  };
+}
+function syncClock(st) {
+  S.recvAt = Date.now();
+  if (st.serverTime) S.offset = st.serverTime - S.recvAt;
+}
+function secsLeft(st = S.st) {
+  if (!st) return null;
+  if (st.endsAt) return (st.endsAt - serverNow()) / 1000;
+  if (st.remaining !== null) return st.remaining - (Date.now() - S.recvAt) / 1000;
+  return null;
+}
+function cdLeft(st = S.st) {
+  if (!st) return null;
+  if (st.cdEndsAt) return (st.cdEndsAt - serverNow()) / 1000;
+  if (st.cdRemaining !== null) return st.cdRemaining - (Date.now() - S.recvAt) / 1000;
+  return null;
+}
+const mmss = s => { s = Math.max(0, Math.ceil(s)); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
+
+/* ---------------- UI helpers ---------------- */
+function toast(msg, bad = false) {
+  const t = document.createElement('div'); t.className = 'toast' + (bad ? ' bad' : ''); t.textContent = msg;
+  $('#toasts').appendChild(t); setTimeout(() => t.remove(), 3300);
+}
+function setWallet(v, bump = true) {
+  if (v === null || v === undefined) return;
+  const prev = S.st ? S.st.wallet : null;
+  if (S.st) S.st.wallet = v;
+  $('#walletNum').textContent = v;
+  const sb = $('#storeBal'); if (sb) sb.textContent = v;
+  if (bump && prev !== null && prev !== v) { const w = $('#wallet'); w.classList.remove('bump'); void w.offsetWidth; w.classList.add('bump'); }
+  if (S.screen === 'store') refreshAfford();
+}
+function confetti(x, y) {
+  if (reduced.matches) return;
+  const colors = ['#c23f34', '#ffcf7f', '#2f7a52', '#4dabf7', '#fff'];
+  for (let i = 0; i < 34; i++) {
+    const c = document.createElement('i'); c.className = 'confetti';
+    const a = Math.random() * Math.PI * 2, d = 90 + Math.random() * 180;
+    c.style.cssText = `--x0:${x}px;--y0:${y}px;--x1:${x + Math.cos(a) * d}px;--y1:${y + Math.sin(a) * d + 120}px;--r:${Math.random() * 720 - 360}deg;background:${colors[i % colors.length]}`;
+    document.body.appendChild(c); setTimeout(() => c.remove(), 1500);
+  }
+}
+let audioCtx = null;
+function beep(freq = 880, dur = .08, type = 'sine', vol = .06) {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = type; o.frequency.value = freq; g.gain.value = vol;
+    o.connect(g); g.connect(audioCtx.destination);
+    const t = audioCtx.currentTime; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    o.start(t); o.stop(t + dur + .02);
+  } catch (e) { /* sound is optional */ }
+}
+const chime = () => [1318, 1760, 2637].forEach((f, i) => setTimeout(() => beep(f, 1.2, 'sine', .04), i * 140));
+
+/* ---------------- screens ---------------- */
+function show(name) {
+  if (S.screen === name) return;
+  const prev = S.screen;
+  S.screen = name;
+  $$('[data-screen]').forEach(s => s.hidden = s.dataset.screen !== name);
+  hideConfirm();
+  if (prev === 'room' && S.drag) cancelDrag();
+  const fn = ENTER[name]; if (fn) fn();
+  updateHud();
+  if (!['countdown'].includes(name)) { try { $('#main').focus({preventScroll: true}); } catch (e) {} }
+  window.scrollTo({top: 0, behavior: 'instant' in window ? 'instant' : 'auto'});
+}
+function screenFor(st) {
+  if (!st.me.profile && ['lobby', 'countdown'].includes(st.phase)) return 'profile';
+  if (!st.me.profile && st.phase !== 'ended' && st.phase !== 'results') return 'profile';
+  switch (st.phase) {
+    case 'lobby': return 'lobby';
+    case 'countdown': return 'countdown';
+    case 'decorate': return S.view;
+    case 'locked': case 'voting': return st.me.shared ? 'gallery' : 'locked';
+    case 'results': return 'results';
+    case 'ended': return 'ended';
+    default: return 'lobby';
+  }
+}
+function updateHud() {
+  const st = S.st, chip = $('#chip'), clock = $('#clock'), wallet = $('#wallet');
+  let label = 'login', live = false;
+  if (S.admin) label = 'admin' + (S.adminSt ? ' · ' + S.adminSt.phase : '');
+  else if (S.screen === 'profile') label = 'profile';
+  else if (st) {
+    const p = st.phase;
+    if (p === 'decorate') { const s = secsLeft(); label = 'decorate · ' + mmss(s ?? 0); live = true; }
+    else if ((p === 'locked' || p === 'voting') && st.me.shared) label = 'voting';
+    else label = p === 'ended' ? 'results' : p;
+  }
+  chip.textContent = label; chip.classList.toggle('live', live);
+  const showClock = !S.admin && st && ['decorate', 'locked', 'voting'].includes(st.phase) && S.screen !== 'gallery';
+  clock.hidden = !showClock;
+  if (showClock) {
+    const s = st.phase === 'decorate' ? (secsLeft() ?? 0) : 0;
+    clock.textContent = mmss(s);
+    clock.classList.toggle('warn', s > 0 && s <= 300 && s > 60);
+    clock.classList.toggle('danger', s > 0 && s <= 60);
+  }
+  const showWallet = !S.admin && st && st.wallet !== null && ['room', 'store', 'challenges', 'locked'].includes(S.screen);
+  wallet.hidden = !showWallet;
+  if (showWallet) $('#walletNum').textContent = st.wallet;
+}
+
+/* ---------------- polling ---------------- */
+function schedulePoll(ms) {
+  clearTimeout(S.pollTimer);
+  S.pollTimer = setTimeout(poll, ms);
+}
+function nextInterval() {
+  const st = S.st;
+  if (S.admin) return POLL_MS;
+  if (!st) return POLL_MS;
+  if (st.phase === 'countdown') return 700;
+  if (st.phase === 'decorate') { const s = secsLeft(); if (s !== null && s < 4) return 700; }
+  return POLL_MS;
+}
+async function poll() {
+  if (S.inflight) return schedulePoll(400);
+  S.inflight = true;
+  try {
+    if (S.admin) await adminRefresh();
+    else if (localStorage.getItem(TOKEN_KEY)) await refresh();
+    else { S.inflight = false; return; }
+  } catch (e) { /* surfaced by netbar */ }
+  S.inflight = false;
+  schedulePoll(nextInterval());
+}
+async function refresh() {
+  const gen = S.layoutGen;
+  const r = await api('GET', '/api/state');
+  const st = normState(r);
+  // A response requested before a local drag/save finished may carry stale positions: keep the
+  // on-screen layout this round; the next poll (after the PATCH landed) brings server truth.
+  if (S.st && (gen !== S.layoutGen || S.pending.size || S.saving || S.drag)) st.layout = S.st.layout;
+  applyState(st);
+}
+function applyState(st) {
+  const prev = S.st;
+  syncClock(st);
+  S.st = st;
+  if (prev && prev.phase === 'countdown' && st.phase === 'decorate') flashGo();
+  if (st.phase !== 'decorate') { S.view = 'room'; S.chal = null; }
+  const target = screenFor(st);
+  if (target !== S.screen) show(target);
+  else UPDATE[target] && UPDATE[target](prev);
+  if (st.wallet !== null) setWallet(st.wallet, !!prev);
+  updateHud();
+}
+function sessionLost(err, admin) {
+  if (admin) { localStorage.removeItem(ADMIN_KEY); S.admin = false; S.adminSt = null; }
+  else localStorage.removeItem(TOKEN_KEY);
+  S.st = null;
+  const replaced = err && (err.code === 'session_replaced' || /another device/i.test(err.detail || ''));
+  showLogin();
+  if (replaced) { $('#loginErr').textContent = 'Your account was opened on another device.'; }
+  else if (!admin) { $('#loginErr').textContent = ''; }
+}
+function showLogin() {
+  $('#loginPane').hidden = false; $('#adminPane').hidden = true;
+  S.screen = null; show('login');
+}
+
+/* ---------------- ENTER / UPDATE hooks per screen ---------------- */
+const ENTER = {}, UPDATE = {};
+
+/* LOGIN */
+ENTER.login = () => { setTimeout(() => $('#codeInput').focus(), 60); };
+$('#codeInput').addEventListener('input', e => { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 5); e.target.classList.remove('bad'); $('#loginErr').textContent = ''; });
+$('#loginForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const inp = $('#codeInput'), code = inp.value.trim(), btn = $('#joinBtn');
+  const bad = msg => { inp.classList.remove('bad'); void inp.offsetWidth; inp.classList.add('bad'); $('#loginErr').textContent = msg; };
+  if (!/^\d{5}$/.test(code)) return bad('Wrong pass code');
+  btn.disabled = true;
+  beep(660, .05); // unlocks audio for the countdown tick later
+  try {
+    const r = await api('POST', '/api/login', {code}, {noAuthRedirect: true});
+    const tok = r.token ?? r.session_token ?? r.access_token;
+    if (tok) localStorage.setItem(TOKEN_KEY, tok);
+    else localStorage.setItem(TOKEN_KEY, 'cookie'); // server uses an httpOnly cookie; keep a marker so refresh resumes
+    inp.value = '';
+    await refresh();
+    schedulePoll(nextInterval());
+  } catch (err) {
+    if (err.missing) bad("The game server isn't ready yet. Try again in a moment.");
+    else if (err.status === 409 || err.status === 423) bad(err.detail || 'The game has already started.');
+    else bad('Wrong pass code');
+  } finally { btn.disabled = false; }
+});
+$('#toAdmin').addEventListener('click', () => { $('#loginPane').hidden = true; $('#adminPane').hidden = false; setTimeout(() => $('#adminPw').focus(), 40); });
+$('#toPlayer').addEventListener('click', () => { $('#adminPane').hidden = true; $('#loginPane').hidden = false; setTimeout(() => $('#codeInput').focus(), 40); });
+$('#adminForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const pw = $('#adminPw').value;
+  if (!pw) return;
+  try {
+    const r = await api('POST', '/api/admin/login', {password: pw}, {noAuthRedirect: true});
+    localStorage.setItem(ADMIN_KEY, r.token ?? r.admin_token ?? r.session_token ?? 'cookie');
+    $('#adminPw').value = ''; $('#adminErr').textContent = '';
+    S.admin = true; S.screen = null; show('admin');
+    poll();
+  } catch (err) {
+    const i = $('#adminPw'); i.classList.remove('bad'); void i.offsetWidth; i.classList.add('bad');
+    $('#adminErr').textContent = err.missing ? "The game server isn't ready yet." : 'Wrong admin password';
+  }
+});
+
+/* PROFILE */
+let pickedAvatar = null;
+ENTER.profile = () => {
+  const grid = $('#avatarGrid');
+  if (!grid.children.length) {
+    grid.innerHTML = AVATARS.map(([k, n]) => `<button type="button" class="av-pick" role="radio" aria-checked="false" data-av="${k}">${avatarHTML(k)}<span>${n}</span></button>`).join('');
+    grid.addEventListener('click', e => {
+      const b = e.target.closest('.av-pick'); if (!b) return;
+      pickedAvatar = b.dataset.av;
+      $$('.av-pick', grid).forEach(x => x.setAttribute('aria-checked', String(x === b)));
+      $('#profileErr').textContent = '';
+    });
+    grid.addEventListener('keydown', e => {
+      const items = $$('.av-pick', grid), i = items.indexOf(document.activeElement);
+      if (i < 0) return;
+      const step = {ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1}[e.key];
+      if (step) { e.preventDefault(); const n = items[(i + step + items.length) % items.length]; n.focus(); n.click(); }
+    });
+  }
+  const sel = $('#pSection'), secs = (S.st && S.st.sections) || ['A', 'B', 'C', 'D'];
+  sel.innerHTML = `<option value="" disabled selected>Pick one</option>` + secs.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+  setTimeout(() => $('#pName').focus(), 60);
+};
+$('#profileForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const name = $('#pName').value.trim(), section = $('#pSection').value, err = $('#profileErr');
+  if (name.length < 2 || name.length > 20) return err.textContent = 'Your display name needs 2 to 20 characters.';
+  if (!section) return err.textContent = 'Pick your section.';
+  if (!pickedAvatar) return err.textContent = 'Pick an avatar to continue.';
+  const btn = $('#profileBtn'); btn.disabled = true;
+  try {
+    await api('POST', '/api/profile', {display_name: name, section, avatar_id: pickedAvatar});
+    await refresh();
+  } catch (x) {
+    if (x.status === 409) await refresh().catch(() => {});
+    else err.textContent = x.missing ? "The game server isn't ready yet. Try again in a moment." : (x.detail || 'Could not save your profile.');
+  } finally { btn.disabled = false; }
+});
+
+/* LOBBY */
+ENTER.lobby = () => renderLobby();
+UPDATE.lobby = () => renderLobby();
+function renderLobby() {
+  const me = S.st.me;
+  const av = $('#lobbyAvatar');
+  if (av.dataset.k !== avatarKey(me.avatar)) { av.outerHTML = avatarHTML(me.avatar).replace('class="avatar ', 'id="lobbyAvatar" data-k="' + avatarKey(me.avatar) + '" class="avatar '); }
+  $('#lobbyBadge').textContent = me.join ? '#' + me.join : '#?';
+  const n = S.st.lobbyCount;
+  $('#lobbyTitle').innerHTML = me.join ? `You are <em>${esc(me.name)} #${me.join}</em>${n ? ` of ${n} in the room` : ''}` : `You're in, <em>${esc(me.name)}</em>`;
+  $('#lobbyCount').textContent = n ? `${n} ${n === 1 ? 'classmate' : 'classmates'} in the lobby · Section ${me.section}` : `Section ${me.section}`;
+}
+
+/* COUNTDOWN (server-driven; the client never starts the game) */
+let cdLast = null;
+ENTER.countdown = () => { cdLast = null; tickCountdown(); };
+function tickCountdown() {
+  if (S.screen !== 'countdown') return;
+  const s = cdLeft(), n = $('#cdNum');
+  const shown = s === null ? 10 : Math.ceil(s);
+  if (shown <= 0) {
+    if (cdLast !== 'GO') { n.textContent = 'GO!'; n.className = 'cd-num go'; cdLast = 'GO'; beep(1320, .25, 'triangle', .08); $('#cdCap').textContent = 'Starting your room…'; }
+  } else if (shown !== cdLast) {
+    n.textContent = Math.min(10, shown); n.className = 'cd-num'; void n.offsetWidth; n.classList.add('tick');
+    cdLast = shown; beep(shown <= 3 ? 990 : 740, .07, 'square', .035);
+    $('#cdCap').textContent = 'Get ready to decorate';
+  }
+  const frac = s === null ? 1 : clamp(s / 10, 0, 1);
+  $('#cdArc').setAttribute('stroke-dashoffset', String(289 * (1 - frac)));
+}
+function flashGo() {
+  if (S.screen === 'countdown' && cdLast === 'GO') return;
+  const ov = document.createElement('div'); ov.className = 'countdown'; ov.setAttribute('aria-hidden', 'true');
+  ov.innerHTML = '<div class="cd-num go">GO!</div>';
+  document.body.appendChild(ov); setTimeout(() => { ov.style.transition = 'opacity .4s'; ov.style.opacity = '0'; }, 650); setTimeout(() => ov.remove(), 1100);
+}
+
+/* ---------------- ROOM ---------------- */
+function buildScene(host, interactive) {
+  host.innerHTML = `<div class="scene ${interactive ? 'live' : 'static'}">${SCENE_SVG}<div class="decor-layer"></div></div>`;
+  return host.firstElementChild;
+}
+function decorHTML(it, interactive) {
+  const c = catItem(it.item);
+  const style = `left:${it.x}%;top:${it.y}%;width:${c.w}%;height:${c.h}%;z-index:${10 + (it.z || 0)}`;
+  const label = interactive ? `role="button" tabindex="0" aria-label="${esc(c.name)}. Drag to move."` : 'aria-hidden="true"';
+  return `<div class="decor" data-iid="${esc(it.iid)}" style="${style}" ${label}>${artSVG(it.item)}${interactive ? `<button type="button" class="decor-x" aria-label="Remove ${esc(c.name)}">×</button>` : ''}</div>`;
+}
+function renderDecor(scene, layout, interactive) {
+  const layer = $('.decor-layer', scene);
+  layer.innerHTML = layout.filter(it => it.placed && it.x !== null && it.y !== null).sort((a, b) => (a.z || 0) - (b.z || 0)).map(it => decorHTML(it, interactive)).join('');
+}
+function renderRoomView(scene) {
+  // Every room render redraws from the server's layout (spec 2.7 iron rule).
+  renderDecor(scene, S.st.layout, !isLocked());
+  if (S.selected) { const el = $(`.decor[data-iid="${CSS.escape(String(S.selected))}"]`, scene); if (el) el.classList.add('sel'); else S.selected = null; }
+  renderTray();
+}
+function isLocked() { const st = S.st; if (!st || st.phase !== 'decorate') return true; const s = secsLeft(); return s !== null && s <= 0; }
+let roomScene = null;
+ENTER.room = async () => {
+  roomScene = buildScene($('#roomScene'), true);
+  S.pw = {since: 0, spin: false, timer: null}; // Easter egg resets on every visit
+  S.selected = null;
+  renderRoomView(roomScene);
+  bindScene(roomScene);
+  // re-fetch so a return from Store/Challenges reflects server truth
+  try { await refresh(); } catch (e) {}
+  if (S.screen === 'room' && !S.drag && !S.pending.size) renderRoomView(roomScene);
+};
+UPDATE.room = prev => {
+  if (!roomScene) return;
+  if (S.drag || S.pending.size || S.saving) return; // never clobber an in-flight drag
+  const sig = JSON.stringify(S.st.layout), old = prev ? JSON.stringify(prev.layout) : '';
+  if (sig !== old) renderRoomView(roomScene);
+  roomScene.classList.toggle('static', isLocked());
+};
+$('#toStore').addEventListener('click', () => { if (isLocked()) return; S.view = 'store'; show('store'); });
+$('#toEarn').addEventListener('click', () => { if (isLocked()) return; S.view = 'challenges'; show('challenges'); });
+$$('[data-back]').forEach(b => b.addEventListener('click', goRoom));
+function goRoom() { S.view = 'room'; S.chal = null; if (S.st && S.st.phase === 'decorate') show('room'); else if (S.st) show(screenFor(S.st)); }
+
+function renderTray() {
+  const tray = $('#tray'); if (!tray) return;
+  const owned = S.st.layout.filter(it => !it.placed);
+  if (!owned.length) { tray.innerHTML = `<p class="tray-empty">Nothing waiting. Buy decorations in the Store, then drag them into your room.</p>`; return; }
+  tray.innerHTML = owned.map(it => { const c = catItem(it.item); return `<div class="tray-item" data-iid="${esc(it.iid)}" role="button" tabindex="0" aria-label="${esc(c.name)}, drag into the room"><div class="art">${artSVG(it.item)}</div><span>${esc(c.name)}</span></div>`; }).join('');
+}
+function findItem(iid) { return S.st.layout.find(it => String(it.iid) === String(iid)); }
+function maxZ() { return S.st.layout.reduce((m, it) => Math.max(m, it.z || 0), 0); }
+function clampPos(it, x, y) {
+  const c = catItem(it.item);
+  // at least 30% of the item stays inside the room (spec 5)
+  return [clamp(x, -0.7 * c.w, 100 - 0.3 * c.w), clamp(y, -0.7 * c.h, 100 - 0.3 * c.h)];
+}
+
+function bindScene(scene) {
+  const layer = $('.decor-layer', scene);
+  layer.addEventListener('pointerdown', e => {
+    const x = e.target.closest('.decor-x');
+    if (x) { e.stopPropagation(); return; }
+    const el = e.target.closest('.decor'); if (!el) { selectItem(null); return; }
+    if (isLocked()) return;
+    e.preventDefault();
+    const it = findItem(el.dataset.iid); if (!it) return;
+    const rect = scene.getBoundingClientRect();
+    el.setPointerCapture(e.pointerId);
+    it.z = maxZ() + 1; el.style.zIndex = 10 + it.z; // most recently touched comes to front
+    S.drag = {kind: 'move', el, it, id: e.pointerId, sx: e.clientX, sy: e.clientY, ox: it.x, oy: it.y, rect, moved: false};
+    hideConfirm();
+    startPinWatch();
+  });
+  layer.addEventListener('pointermove', e => {
+    const d = S.drag; if (!d || d.kind !== 'move' || e.pointerId !== d.id) return;
+    const dx = e.clientX - d.sx, dy = e.clientY - d.sy;
+    if (!d.moved && Math.hypot(dx, dy) < 5) return;
+    if (!d.moved) { d.moved = true; d.el.classList.add('dragging'); selectItem(null); }
+    const [nx, ny] = clampPos(d.it, d.ox + dx / d.rect.width * 100, d.oy + dy / d.rect.height * 100);
+    d.it.x = nx; d.it.y = ny;
+    d.el.style.left = nx + '%'; d.el.style.top = ny + '%';
+    queueSave(d.it, false);
+  });
+  const end = e => {
+    const d = S.drag; if (!d || d.kind !== 'move' || e.pointerId !== d.id) return;
+    d.el.classList.remove('dragging');
+    S.drag = null; stopPinWatch();
+    if (!d.moved) { queueSave(d.it, true); selectItem(d.it.iid); }  // tap: brought to front, select
+    else queueSave(d.it, true);
+  };
+  layer.addEventListener('pointerup', end);
+  layer.addEventListener('pointercancel', end);
+  layer.addEventListener('click', e => {
+    const x = e.target.closest('.decor-x'); if (!x) return;
+    const el = x.closest('.decor'); askRemove(el);
+  });
+  layer.addEventListener('keydown', e => {
+    const el = e.target.closest('.decor'); if (!el || isLocked()) return;
+    const it = findItem(el.dataset.iid); if (!it) return;
+    const step = e.shiftKey ? 5 : 1, mv = {ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step]}[e.key];
+    if (mv) { e.preventDefault(); [it.x, it.y] = clampPos(it, it.x + mv[0], it.y + mv[1]); el.style.left = it.x + '%'; el.style.top = it.y + '%'; queueSave(it, true); }
+    if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); selectItem(it.iid); askRemove(el); }
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectItem(S.selected === it.iid ? null : it.iid); }
+  });
+}
+function selectItem(iid) {
+  S.selected = iid;
+  if (!roomScene) return;
+  $$('.decor', roomScene).forEach(el => el.classList.toggle('sel', iid !== null && el.dataset.iid === String(iid)));
+  if (iid === null) hideConfirm();
+}
+
+/* tray -> scene drag */
+document.addEventListener('pointerdown', e => {
+  const t = e.target.closest('.tray-item'); if (!t || S.screen !== 'room' || isLocked() || !roomScene || S.drag) return;
+  if (e.pointerType === 'mouse') e.preventDefault();
+  const it = findItem(t.dataset.iid); if (!it) return;
+  // ghost is created lazily after a small move, so a sideways swipe can still scroll the tray on phones
+  S.drag = {kind: 'tray', it, ghost: null, id: e.pointerId, src: t, sx: e.clientX, sy: e.clientY};
+  selectItem(null);
+});
+document.addEventListener('pointermove', e => {
+  const d = S.drag; if (!d || d.kind !== 'tray' || e.pointerId !== d.id) return;
+  if (!d.ghost) {
+    if (Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 6) return;
+    const c = catItem(d.it.item), rect = roomScene.getBoundingClientRect();
+    const g = document.createElement('div'); g.className = 'ghost';
+    g.style.width = (c.w / 100 * rect.width) + 'px'; g.style.height = (c.h / 100 * rect.height) + 'px';
+    g.innerHTML = artSVG(d.it.item); document.body.appendChild(g);
+    d.ghost = g; d.src.style.opacity = '.35';
+  }
+  d.ghost.style.left = e.clientX + 'px'; d.ghost.style.top = e.clientY + 'px';
+  const r = roomScene.getBoundingClientRect(), inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+  roomScene.classList.toggle('drop-ok', inside); d.ghost.classList.toggle('bad', !inside);
+});
+const trayEnd = e => {
+  const d = S.drag; if (!d || d.kind !== 'tray' || e.pointerId !== d.id) return;
+  S.drag = null; d.src.style.opacity = '';
+  if (!d.ghost) return; // a tap, not a drag
+  d.ghost.remove();
+  if (!roomScene) return;
+  roomScene.classList.remove('drop-ok');
+  const r = roomScene.getBoundingClientRect();
+  if (e.type === 'pointercancel' || e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
+  const c = catItem(d.it.item);
+  const [x, y] = clampPos(d.it, (e.clientX - r.left) / r.width * 100 - c.w / 2, (e.clientY - r.top) / r.height * 100 - c.h / 2);
+  d.it.x = x; d.it.y = y; d.it.placed = true; d.it.z = maxZ() + 1;
+  renderRoomView(roomScene);
+  queueSave(d.it, true);
+};
+document.addEventListener('pointerup', trayEnd);
+document.addEventListener('pointercancel', trayEnd);
+// keyboard: Enter/Space on a tray item places it in the middle of the room
+document.addEventListener('keydown', e => {
+  const t = e.target.closest && e.target.closest('.tray-item');
+  if (!t || (e.key !== 'Enter' && e.key !== ' ') || isLocked() || !roomScene) return;
+  e.preventDefault();
+  const it = findItem(t.dataset.iid); if (!it) return;
+  const c = catItem(it.item);
+  [it.x, it.y] = clampPos(it, 50 - c.w / 2, 50 - c.h / 2); it.placed = true; it.z = maxZ() + 1;
+  renderRoomView(roomScene); queueSave(it, true);
+  const el = $(`.decor[data-iid="${CSS.escape(String(it.iid))}"]`, roomScene); if (el) el.focus();
+});
+function cancelDrag() {
+  const d = S.drag; S.drag = null; stopPinWatch();
+  if (d && d.ghost) d.ghost.remove();
+  if (d && d.src) d.src.style.opacity = '';
+}
+
+/* layout persistence: debounced PATCH (max once / 500 ms while dragging), always on release */
+function queueSave(it, final) {
+  S.layoutGen++;
+  S.pending.set(String(it.iid), {item_instance_id: it.iid, x: +it.x.toFixed(3), y: +it.y.toFixed(3), z: it.z || 0});
+  const wait = Math.max(0, 500 - (Date.now() - S.lastSave));
+  clearTimeout(S.saveTimer);
+  if (final || wait === 0) S.saveTimer = setTimeout(flushSave, final ? 0 : wait);
+  else S.saveTimer = setTimeout(flushSave, wait);
+}
+async function flushSave() {
+  if (S.saving || !S.pending.size) return;
+  const batch = Array.from(S.pending.values()); S.pending.clear();
+  S.saving = true; S.lastSave = Date.now();
+  const sv = $('#saving'); if (sv) sv.textContent = 'Saving…';
+  try {
+    await api('PATCH', '/api/layout', batch);
+    if (sv) sv.textContent = 'Saved';
+    setTimeout(() => { if (sv && sv.textContent === 'Saved') sv.textContent = ''; }, 1200);
+  } catch (e) {
+    if (e.status === 0 || e.missing) {
+      batch.forEach(b => { if (!S.pending.has(String(b.item_instance_id))) S.pending.set(String(b.item_instance_id), b); });
+      if (sv) sv.textContent = 'Offline · will retry';
+      S.saving = false; clearTimeout(S.saveTimer); S.saveTimer = setTimeout(flushSave, 2000); return;
+    }
+    if (sv) sv.textContent = '';
+    toast(e.detail || 'That move was not saved.', true);
+    S.saving = false;
+    try { await refresh(); if (S.screen === 'room' && roomScene) renderRoomView(roomScene); } catch (x) {}
+    return;
+  }
+  S.saving = false;
+  if (S.pending.size) flushSave();
+}
+window.addEventListener('pagehide', () => {
+  // best-effort flush on close; the server already has every earlier release
+  if (!S.pending.size) return;
+  const tok = localStorage.getItem(TOKEN_KEY);
+  try { fetch('/api/layout', {method: 'PATCH', keepalive: true, credentials: 'same-origin', headers: {'Content-Type': 'application/json', ...(tok && tok !== 'cookie' ? {Authorization: 'Bearer ' + tok} : {})}, body: JSON.stringify(Array.from(S.pending.values()))}); } catch (e) {}
+});
+
+/* remove with 20% refund */
+let confirmEl = null;
+function hideConfirm() { if (confirmEl) { confirmEl.remove(); confirmEl = null; } }
+function askRemove(el) {
+  if (isLocked()) return;
+  const it = findItem(el.dataset.iid); if (!it) return;
+  const c = catItem(it.item), refund = Math.floor(priceOf(it.item) * 0.2);
+  hideConfirm();
+  const box = document.createElement('div'); box.className = 'confirm'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Remove item');
+  box.innerHTML = `<p>Remove for a ${refund} Ginger Bells refund?</p><div class="row"><button class="btn btn-primary" type="button" data-yes>Remove</button><button class="btn btn-ghost" type="button" data-no style="color:var(--ink);border-color:#8a7d62">Keep</button></div>`;
+  const stage = roomScene.parentElement; stage.appendChild(box); confirmEl = box;
+  const sr = stage.getBoundingClientRect(), er = el.getBoundingClientRect();
+  let left = er.right - sr.left - box.offsetWidth / 2, top = er.top - sr.top - box.offsetHeight - 8;
+  if (top < 4) top = er.bottom - sr.top + 8;
+  box.style.left = clamp(left, 6, sr.width - box.offsetWidth - 6) + 'px'; box.style.top = clamp(top, 6, sr.height - box.offsetHeight - 6) + 'px';
+  $('[data-no]', box).onclick = () => { hideConfirm(); };
+  $('[data-yes]', box).focus();
+  $('[data-yes]', box).onclick = async ev => {
+    ev.target.disabled = true;
+    try {
+      const r = await api('POST', '/api/remove', {item_instance_id: it.iid});
+      hideConfirm(); S.selected = null;
+      const got = num(r.refund) ?? refund;
+      toast(`${c.name} removed · +${got} Ginger Bells`);
+      if (num(r.wallet ?? r.balance) !== null) setWallet(num(r.wallet ?? r.balance));
+      S.pending.delete(String(it.iid)); S.layoutGen++;
+      S.st.layout = S.st.layout.filter(x => x !== it);
+      renderRoomView(roomScene);
+      refresh().catch(() => {});
+    } catch (e) { ev.target.disabled = false; toast(e.missing ? "The game server isn't answering." : (e.detail || 'Could not remove that item.'), true); }
+  };
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { hideConfirm(); selectItem(null); } });
+
+/* ---------- Easter egg (spec 8): hold any dragged item on the pinwheel for 3 s ---------- */
+function startPinWatch() {
+  stopPinWatch();
+  S.pw.timer = setInterval(() => {
+    const d = S.drag; if (!d || d.kind !== 'move' || isLocked()) return;
+    const c = catItem(d.it.item);
+    const over = PIN.x + PIN.rx > d.it.x && PIN.x - PIN.rx < d.it.x + c.w && PIN.y + PIN.ry > d.it.y && PIN.y - PIN.ry < d.it.y + c.h;
+    const now = performance.now();
+    if (!over) { S.pw.since = 0; return; }
+    if (!S.pw.since) S.pw.since = now;
+    else if (!S.pw.spin && now - S.pw.since >= 3000) triggerPinwheel();
+  }, 100);
+}
+function stopPinWatch() { clearInterval(S.pw.timer); S.pw.timer = null; S.pw.since = 0; }
+function triggerPinwheel() {
+  if (S.pw.spin || !roomScene || isLocked()) return;
+  S.pw.spin = true;
+  const pw = $('#pinwheel', roomScene) || $('.pinwheel', roomScene); if (!pw) return;
+  pw.classList.add('spin');
+  setTimeout(() => { if (roomScene && roomScene.contains(pw)) { pw.classList.add('mk'); chime(); } }, 2000);
+}
+
+/* ---------------- STORE ---------------- */
+function priceOf(id) { const c = S.catalog && S.catalog[id]; return c ? c.price : catItem(id).price; }
+async function loadCatalog() {
+  if (S.catalog) return S.catalog;
+  try {
+    const r = await api('GET', '/api/store');
+    const list = Array.isArray(r) ? r : (r.items || r.catalog || []);
+    list.forEach(x => {
+      const id = x.id ?? x.item_id; if (!CATALOG[id]) return;
+      const c = CATALOG[id];
+      if (x.name) c.name = x.name; if (num(x.price) !== null) c.price = num(x.price);
+      if (x.shelf) c.shelf = String(x.shelf).toLowerCase(); if (num(x.w) !== null) c.w = num(x.w); if (num(x.h) !== null) c.h = num(x.h);
+    });
+    S.catalog = CATALOG;
+  } catch (e) { /* static data; the built-in table (spec 4) is used for display only */ }
+  return CATALOG;
+}
+ENTER.store = async () => {
+  $('#storeBal').textContent = S.st.wallet ?? 0;
+  renderShelves();
+  await loadCatalog();
+  if (S.screen === 'store') renderShelves();
+};
+UPDATE.store = () => refreshAfford();
+function renderShelves() {
+  $('#shelves').innerHTML = SHELVES.map(sh => {
+    const items = Object.values(CATALOG).filter(c => c.shelf === sh.key);
+    return `<section class="shelf shelf-${sh.key}" aria-labelledby="sh-${sh.key}">
+      <div class="shelf-head"><h3 id="sh-${sh.key}">${sh.title}</h3><span class="shelf-count">${items.length} items</span><p>${sh.hint}</p></div>
+      <div class="items">${items.map(c => `<article class="item" data-id="${c.id}">
+        <div class="item-stage" aria-hidden="true"><div class="art" style="width:${(c.w / 55 * 100).toFixed(2)}%;height:${(c.h / 55 * 100).toFixed(2)}%">${artSVG(c.id)}</div></div>
+        <h4>${esc(c.name)}</h4>
+        <div class="price">${c.price}<small>Ginger Bells</small></div>
+        <button class="btn btn-primary" type="button" data-buy="${c.id}">Buy</button>
+      </article>`).join('')}</div></section>`;
+  }).join('');
+  refreshAfford();
+}
+function refreshAfford() {
+  const w = S.st ? (S.st.wallet ?? 0) : 0;
+  $$('#shelves .item').forEach(card => {
+    const c = CATALOG[card.dataset.id], poor = c.price > w;
+    card.classList.toggle('poor', poor);
+    const b = $('[data-buy]', card); if (!b.dataset.busy) b.disabled = poor || isLocked();
+  });
+}
+$('#shelves').addEventListener('click', async e => {
+  const b = e.target.closest('[data-buy]'); if (!b || b.disabled) return;
+  const id = b.dataset.buy, c = CATALOG[id];
+  b.disabled = true; b.dataset.busy = '1'; b.textContent = 'Buying…';
+  try {
+    const r = await api('POST', '/api/buy', {item_id: id}, {headers: {'Idempotency-Key': uuid()}});
+    const w = num(r.wallet ?? r.balance); if (w !== null) setWallet(w);
+    toast(`${c.name} is in your tray`);
+    const card = b.closest('.item'); if (card && !reduced.matches) card.animate([{transform: 'scale(1)'}, {transform: 'scale(1.05)'}, {transform: 'scale(1)'}], {duration: 380});
+    refresh().catch(() => {});
+  } catch (x) {
+    toast(x.missing ? "The game server isn't answering." : (x.detail || 'Could not buy that.'), true);
+    refresh().catch(() => {});
+  } finally { delete b.dataset.busy; b.textContent = 'Buy'; refreshAfford(); }
+});
+
+/* ---------------- CHALLENGES ---------------- */
+const DIFF = {easy: 5, medium: 15, hard: 30};
+const TYPE_LABEL = {mcq: 'Multiple choice', tf: 'True or false', riddle: 'Riddle', number: 'Number puzzle'};
+ENTER.challenges = () => { S.chal = null; loadChallenges(); };
+UPDATE.challenges = () => {};
+async function loadChallenges() {
+  const body = $('#chalBody');
+  body.innerHTML = '<div class="spin-load" aria-label="Loading"></div>';
+  try {
+    const r = await api('GET', '/api/challenges');
+    if (S.screen !== 'challenges' || S.chal) return;
+    const list = Array.isArray(r) ? r : (r.challenges || []);
+    const left = num(r.left ?? r.remaining) ?? list.length, total = num(r.total) ?? 60;
+    $('#leftCount').innerHTML = `<b>${left}</b> of ${total} challenges left`;
+    if (!list.length) { body.innerHTML = `<div class="empty">You've answered every challenge. Spend those Ginger Bells!</div>`; return; }
+    body.innerHTML = `<div class="chal-grid">${list.map((c, i) => {
+      const d = String(c.difficulty || 'easy').toLowerCase(), rw = num(c.reward) ?? DIFF[d] ?? 5;
+      return `<button type="button" class="chal" data-cid="${esc(c.id)}">
+        <span class="n">Challenge ${esc(c.number ?? c.display_number ?? i + 1)}</span>
+        <span class="t">${esc(TYPE_LABEL[c.type] || 'Mystery')}</span>
+        <span class="rw"><span class="diff ${d}">${esc(d)}</span><b>+${rw}</b></span>
+        ${c.in_progress || c.status === 'in_progress' ? '<span class="prog">In progress · timer running</span>' : ''}
+      </button>`; }).join('')}</div>`;
+  } catch (e) {
+    body.innerHTML = `<div class="empty">${e.missing ? "Challenges aren't available yet. The server isn't answering." : esc(e.detail || 'Could not load challenges.')}</div>`;
+  }
+}
+$('#chalBody').addEventListener('click', async e => {
+  const card = e.target.closest('.chal'); if (!card || isLocked()) return;
+  card.disabled = true;
+  try {
+    const r = await api('POST', `/api/challenges/${encodeURIComponent(card.dataset.cid)}/open`);
+    openQuestion(card.dataset.cid, r.challenge || r.attempt || r);
+  } catch (x) {
+    card.disabled = false;
+    toast(x.detail || 'That challenge is not available.', true);
+    loadChallenges();
+  }
+});
+function openQuestion(cid, q) {
+  const type = String(q.type || (Array.isArray(q.options) && q.options.length ? 'mcq' : 'riddle')).toLowerCase();
+  const d = String(q.difficulty || 'easy').toLowerCase(), rw = num(q.reward) ?? DIFF[d] ?? 5;
+  const deadline = toMs(q.deadline ?? q.expires_at ?? q.deadline_at) ?? (num(q.seconds_left ?? q.time_left) !== null ? serverNow() + num(q.seconds_left ?? q.time_left) * 1000 : serverNow() + 60000);
+  S.chal = {cid, deadline, done: false, timer: null};
+  let input;
+  if (type === 'mcq') input = `<div class="opts">${(q.options || []).map((o, i) => `<button type="button" class="opt" data-ans="${esc(o)}"><span class="k">${'ABCD'[i] || ''}</span>${esc(o)}</button>`).join('')}</div>`;
+  else if (type === 'tf') input = `<div class="opts">${(q.options && q.options.length ? q.options : ['True', 'False']).map(o => `<button type="button" class="opt" data-ans="${esc(o)}">${esc(o)}</button>`).join('')}</div>`;
+  else input = `<form class="typed" id="typedForm"><label class="sr" for="typedAns">Your answer</label><input id="typedAns" autocomplete="off" ${type === 'number' ? 'inputmode="decimal"' : ''} placeholder="${type === 'number' ? 'Type a number' : 'One or two words'}" maxlength="60"><button class="btn btn-primary" type="submit">Submit</button></form>`;
+  $('#chalBody').innerHTML = `<div class="card q-card" id="qCard">
+    <div class="q-top"><div><span class="diff ${d}">${esc(d)} · +${rw} Ginger Bells</span><p class="kicker" style="margin-top:10px">${esc(TYPE_LABEL[type] || 'Challenge')}</p></div>
+      <div class="q-ring" id="qRing" role="timer" aria-label="Seconds left"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="none" stroke="#e5d8bb" stroke-width="4"/><circle id="qArc" cx="20" cy="20" r="17" fill="none" stroke="#2f7a52" stroke-width="4" stroke-linecap="round" stroke-dasharray="106.8"/></svg><b id="qSec">60</b></div></div>
+    <p class="q-text">${esc(q.question ?? q.text ?? q.prompt ?? '')}</p>
+    ${input}
+    <p class="q-note">One answer only. Leaving with Back to room doesn't use up this challenge.</p></div>`;
+  const qc = $('#qCard');
+  qc.addEventListener('click', ev => { const o = ev.target.closest('.opt'); if (o) submitAnswer(o.dataset.ans, o); });
+  const tf = $('#typedForm', qc);
+  if (tf) { tf.addEventListener('submit', ev => { ev.preventDefault(); const v = $('#typedAns').value.trim(); if (v) submitAnswer(v); }); setTimeout(() => $('#typedAns') && $('#typedAns').focus(), 60); }
+  tickQuestion();
+}
+function tickQuestion() {
+  const c = S.chal; if (!c || c.done || S.screen !== 'challenges') return;
+  const s = (c.deadline - serverNow()) / 1000, sec = Math.max(0, Math.ceil(s));
+  const b = $('#qSec'); if (!b) return;
+  b.textContent = sec;
+  $('#qArc').setAttribute('stroke-dashoffset', String(106.8 * (1 - clamp(s / 60, 0, 1))));
+  $('#qArc').setAttribute('stroke', s <= 10 ? '#b3261e' : '#2f7a52');
+  $('#qRing').classList.toggle('low', s <= 10);
+  if (s <= -0.3 && !c.sent && Date.now() >= (c.retryAt || 0)) submitAnswer('', null, true); // server decides by its own clock
+}
+async function submitAnswer(ans, btn, timedOut = false) {
+  const c = S.chal; if (!c || c.sent) return;
+  c.sent = true;
+  $$('#qCard .opt, #qCard button, #qCard input').forEach(x => x.disabled = true);
+  if (btn) btn.style.borderColor = 'var(--ink)';
+  try {
+    const r = await api('POST', `/api/challenges/${encodeURIComponent(c.cid)}/answer`, {answer: ans});
+    c.done = true;
+    const delta = num(r.delta ?? r.change) ?? 0, correct = r.correct ?? delta > 0;
+    const w = num(r.wallet ?? r.balance); if (w !== null) setWallet(w);
+    showVerdict(correct, delta, timedOut || r.timed_out);
+  } catch (e) {
+    if (e.missing || e.status === 0) { c.sent = false; c.retryAt = Date.now() + 2500; $$('#qCard .opt, #qCard button, #qCard input').forEach(x => x.disabled = false); toast("The game server isn't answering. Try again.", true); return; }
+    c.done = true;
+    toast(e.detail || 'That answer could not be recorded.', true);
+    setTimeout(() => { S.chal = null; if (S.screen === 'challenges') loadChallenges(); }, 900);
+  }
+}
+function showVerdict(correct, delta, timedOut) {
+  const qc = $('#qCard'); if (!qc) return;
+  const v = document.createElement('div'); v.className = 'verdict';
+  const txt = correct ? `+${Math.max(0, delta)} Ginger Bells!` : `−${Math.abs(delta)} Ginger Bells`;
+  v.innerHTML = `<div><div class="big ${correct ? 'good' : 'bad'}">${txt}</div><p>${correct ? (delta === 0 ? 'Correct! Your wallet is full at 240.' : 'Correct!') : (timedOut ? "Time's up." : 'Not this time.')}</p><button class="btn btn-ghost" type="button" id="nextChal">Next challenge</button></div>`;
+  qc.appendChild(v);
+  if (correct) { const r = qc.getBoundingClientRect(); confetti(r.left + r.width / 2, r.top + r.height / 3); beep(1046, .15, 'triangle', .06); setTimeout(() => beep(1568, .2, 'triangle', .05), 120); }
+  else beep(220, .25, 'sawtooth', .03);
+  $('#nextChal').focus();
+  $('#nextChal').onclick = () => { S.chal = null; loadChallenges(); };
+}
+
+/* ---------------- LOCKED / SHARE ---------------- */
+let lockedScene = null;
+ENTER.locked = () => {
+  lockedScene = buildScene($('#lockedScene'), false);
+  renderDecor(lockedScene, S.st.layout, false);
+  const ts = document.createElement('div'); ts.className = 'timesup'; ts.innerHTML = '<span>Time’s up</span>';
+  lockedScene.appendChild(ts); setTimeout(() => ts.remove(), 2600);
+  if (S.drag) cancelDrag();
+};
+UPDATE.locked = prev => { if (lockedScene && JSON.stringify(S.st.layout) !== JSON.stringify(prev && prev.layout)) renderDecor(lockedScene, S.st.layout, false); };
+$('#shareBtn').addEventListener('click', async e => {
+  const b = e.currentTarget; b.disabled = true; b.textContent = 'Sharing…';
+  try { await api('POST', '/api/share'); S.st.me.shared = true; S.gallery = null; await refresh(); }
+  catch (x) { toast(x.missing ? "The game server isn't answering." : (x.detail || 'Could not share yet.'), true); }
+  finally { b.disabled = false; b.textContent = 'Share'; }
+});
+
+/* ---------------- VOTING GALLERY ---------------- */
+let galleryTimer = null;
+ENTER.gallery = () => { S.gallery = null; loadGallery(); };
+UPDATE.gallery = () => {};
+async function loadGallery() {
+  clearTimeout(galleryTimer);
+  const body = $('#galleryBody');
+  if (!S.gallery) body.innerHTML = '<div class="spin-load" aria-label="Loading"></div>';
+  try {
+    const r = await api('GET', '/api/gallery');
+    if (S.screen !== 'gallery') return;
+    const rooms = (Array.isArray(r) ? r : (r.rooms || r.queue || [])).map(x => ({id: x.room_id ?? x.id, code: x.display_code ?? x.code ?? '', layout: (x.layout || []).map(normItem), rated: !!x.rated}));
+    const queue = rooms.filter(x => !x.rated);
+    const total = num(r.total) ?? rooms.length, rated = num(r.rated) ?? rooms.filter(x => x.rated).length;
+    const cur = S.gallery && S.gallery.queue[0], same = cur && queue[0] && String(queue[0].id) === String(cur.id);
+    S.gallery = {queue, total: Math.max(total, rated + queue.length), rated, pick: same ? S.gallery.pick : null};
+    if (!same) renderGalleryRoom();
+    else renderProgress();
+  } catch (e) {
+    if (S.screen !== 'gallery') return;
+    if (!S.gallery) body.innerHTML = `<div class="empty">${e.missing ? "The gallery isn't open yet. The server isn't answering." : esc(e.detail || 'Could not load the gallery.')}</div>`;
+  }
+  if (S.screen === 'gallery' && (!S.gallery || !S.gallery.queue.length)) galleryTimer = setTimeout(loadGallery, 4000);
+}
+function renderProgress() {
+  const g = S.gallery, p = $('#gProg'), t = $('#gProgTxt');
+  if (p) p.style.width = (g.total ? g.rated / g.total * 100 : 0) + '%';
+  if (t) t.textContent = `${g.rated} of ${g.total} rooms rated`;
+}
+function renderGalleryRoom() {
+  const g = S.gallery, body = $('#galleryBody'), room = g.queue[0];
+  const head = `<div class="g-meta"><div><p class="kicker">Blind judging</p><h2>${room ? 'Rate this room' : 'All caught up'}</h2></div><span id="gProgTxt" class="left-count"></span></div><div class="progress" aria-hidden="true"><i id="gProg"></i></div>`;
+  if (!room) {
+    body.innerHTML = head + `<div class="empty" style="margin-top:18px">${g.total ? 'You rated every room. Waiting for the rest of the class to finish voting…' : 'Waiting for classmates to share their rooms…'}<div class="dots" style="display:flex;justify-content:center;margin-top:14px" aria-hidden="true"><i></i><i></i><i></i></div></div>`;
+    renderProgress(); return;
+  }
+  // Room payload carries no names: only the layout and a per-voter display code.
+  body.innerHTML = head + `<div class="slide-in" style="margin-top:14px">
+    <p class="g-code">${esc(room.code || 'Room ' + (g.rated + 1))} · ${g.rated + 1} of ${g.total}</p>
+    <div class="stage" style="margin-top:8px"><div id="gScene"></div></div>
+    <div class="rate" role="radiogroup" aria-label="Rating from 1 to 10">${Array.from({length: 10}, (_, i) => `<button type="button" role="radio" aria-checked="false" aria-pressed="false" data-score="${i + 1}">${i + 1}</button>`).join('')}</div>
+    <div class="rate-foot"><p>1 = needs more tinsel · 10 = coziest room ever. Ratings can't be changed after you lock them in.</p>
+      <button class="btn btn-primary btn-lg" type="button" id="voteBtn" disabled>Pick a score</button></div></div>`;
+  const sc = buildScene($('#gScene'), false); renderDecor(sc, room.layout, false);
+  renderProgress();
+  $('.rate', body).addEventListener('click', e => {
+    const b = e.target.closest('[data-score]'); if (!b) return;
+    g.pick = +b.dataset.score;
+    $$('.rate button', body).forEach(x => { const on = x === b; x.setAttribute('aria-pressed', String(on)); x.setAttribute('aria-checked', String(on)); });
+    const v = $('#voteBtn'); v.disabled = false; v.textContent = `Lock in ${g.pick}`;
+  });
+  $('#voteBtn').addEventListener('click', castVote);
+}
+async function castVote() {
+  const g = S.gallery, room = g && g.queue[0]; if (!room || !g.pick) return;
+  const v = $('#voteBtn'); v.disabled = true; v.textContent = 'Saving…';
+  try {
+    await api('POST', '/api/vote', {room_id: room.id, score: g.pick});
+    g.queue.shift(); g.rated++; g.pick = null;
+    renderGalleryRoom();
+    if (!g.queue.length) loadGallery();
+  } catch (e) {
+    if (e.status === 409) { g.queue.shift(); g.pick = null; loadGallery(); return; } // already rated: move on
+    v.disabled = false; v.textContent = `Lock in ${g.pick}`;
+    toast(e.missing ? "The game server isn't answering." : (e.detail || 'That vote was not accepted.'), true);
+  }
+}
+
+/* ---------------- RESULTS ---------------- */
+ENTER.results = () => loadResults(false);
+UPDATE.results = () => {};
+async function loadResults(admin, host = $('#resultsBody')) {
+  host.innerHTML = '<div class="spin-load" aria-label="Loading"></div>';
+  let data;
+  try { data = await api('GET', '/api/results', undefined, {admin}); }
+  catch (e) {
+    host.innerHTML = `<div class="empty">${e.status === 403 ? 'Results unlock when voting ends.' : (e.missing ? "The server isn't answering yet." : esc(e.detail || 'Could not load results.'))}</div>`;
+    if (!admin && S.screen === 'results') setTimeout(() => S.screen === 'results' && loadResults(false), 4000);
+    return;
+  }
+  const rows = (Array.isArray(data) ? data : (data.ranking || data.results || [])).map((x, i) => ({
+    rank: num(x.rank) ?? i + 1, name: x.display_name ?? x.name ?? '', avatar: x.avatar_id ?? x.avatar, section: x.section ?? '',
+    avg: num(x.average ?? x.avg ?? x.score), layout: (x.layout || []).map(normItem), me: !!x.is_me
+  }));
+  const render = () => {
+    const top = [rows[1], rows[0], rows[2]];
+    const pod = (r, p) => r ? `<div class="pod p${p}"><span class="place">${['', '1st place', '2nd place', '3rd place'][p]}</span>
+        <div class="stage"><div class="pod-scene" data-i="${rows.indexOf(r)}"></div></div>
+        <div class="who">${avatarHTML(r.avatar)}<div style="text-align:left"><div class="name">${esc(r.name)}</div><span class="place">Section ${esc(r.section)}</span></div></div>
+        <div class="score">${r.avg !== null ? r.avg.toFixed(1) : '–'} <small style="font-size:.6em;color:var(--text-2)">avg</small></div></div>` : '<div></div>';
+    host.innerHTML = `<p class="kicker" style="text-align:center">The results are in</p><h1 style="text-align:center">Deck the Room champions</h1>
+      <div class="podium">${pod(top[0], 2)}${pod(top[1], 1)}${pod(top[2], 3)}</div>
+      ${admin ? '<div class="row no-print" id="adminResultActions" style="margin-bottom:16px"></div>' : ''}
+      <h3 style="margin:8px 0 12px">Full ranking</h3>
+      <div style="overflow-x:auto"><table class="rank-table"><thead><tr><th class="num">Rank</th><th></th><th>Name</th><th>Section</th><th class="num">Average</th></tr></thead>
+      <tbody>${rows.map(r => `<tr class="${r.rank <= 3 ? 'top' : ''} ${r.me ? 'me' : ''}"><td class="num">#${r.rank}</td><td>${avatarHTML(r.avatar)}</td><td>${esc(r.name)}</td><td>${esc(r.section)}</td><td class="num">${r.avg !== null ? r.avg.toFixed(1) : '–'}</td></tr>`).join('')}</tbody></table></div>`;
+    $$('.pod-scene', host).forEach(el => { const r = rows[+el.dataset.i]; const sc = buildScene(el, false); renderDecor(sc, r.layout, false); });
+    if (!admin && rows[0] && !reduced.matches) setTimeout(() => confetti(innerWidth / 2, innerHeight / 3), 1100);
+    if (admin) renderAdminResultActions();
+  };
+  if (!admin && !S.drumShown) {
+    S.drumShown = true;
+    const d = document.createElement('div'); d.className = 'drum'; d.innerHTML = '<div><h2>And the coziest rooms are…</h2><p>drumroll</p></div>';
+    document.body.appendChild(d);
+    let n = 0; const roll = setInterval(() => { beep(140 + (n++ % 2) * 20, .05, 'triangle', .04); }, 70);
+    setTimeout(() => { clearInterval(roll); d.remove(); render(); beep(784, .3, 'triangle', .07); setTimeout(() => beep(1046, .5, 'triangle', .07), 160); }, reduced.matches ? 300 : 2800);
+  } else render();
+}
+
+/* ---------------- ENDED ---------------- */
+ENTER.ended = () => { localStorage.removeItem(TOKEN_KEY); clearTimeout(S.pollTimer); };
+
+/* ---------------- ADMIN ---------------- */
+let adminStartArmed = false, adminEndArmed = false, adminCodesOpen = false, adminRenderedPhase = null;
+ENTER.admin = () => { adminRenderedPhase = null; $('#adminBody').innerHTML = '<div class="spin-load" aria-label="Loading"></div>'; };
+async function adminRefresh() {
+  let r;
+  try { r = await api('GET', '/api/admin/state', undefined, {admin: true}); }
+  catch (e) {
+    if (e.status === 401) return;
+    if (S.screen === 'admin' && !S.adminSt) $('#adminBody').innerHTML = `<div class="empty">${e.missing ? "The admin API isn't ready yet. Retrying…" : esc(e.detail || 'Could not load admin state.')}</div>`;
+    return;
+  }
+  const st = {
+    phase: String(r.phase || 'lobby').toLowerCase(),
+    players: (r.players || r.participants || r.lobby || []).map(p => ({pid: p.participant_id ?? p.id, join: num(p.join_number), name: p.display_name ?? p.name ?? '', section: p.section ?? '', avatar: p.avatar_id ?? p.avatar, joined: p.joined_at, phase: p.phase})).sort((a, b) => (a.join ?? 1e9) - (b.join ?? 1e9)),
+    count: num(r.lobby_count ?? r.player_count ?? (r.counts && r.counts.lobby)),
+    byPhase: r.counts_by_phase || null,
+    shared: num(r.shared_count ?? r.shared), avgQuiz: num(r.avg_challenges_answered ?? r.average_quiz_progress ?? r.quiz_progress_avg),
+    vf: num(r.voters_finished), vt: num(r.voters_total),
+    endsAt: toMs(r.ends_at), cdEndsAt: toMs(r.countdown_ends_at), serverTime: toMs(r.server_time)
+  };
+  if (st.count === null) st.count = st.players.length;
+  if (st.serverTime) S.offset = st.serverTime - Date.now();
+  S.adminSt = st;
+  if (S.screen !== 'admin') show('admin');
+  renderAdmin();
+  updateHud();
+}
+function fmtTime(v) { const t = toMs(v); if (!t) return ''; const d = new Date(t); return d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}); }
+function renderAdmin() {
+  const st = S.adminSt, body = $('#adminBody');
+  const phaseChanged = adminRenderedPhase !== st.phase; adminRenderedPhase = st.phase;
+  const head = `<div class="page-head"><div><p class="kicker">Teacher console</p><h2>${{lobby: 'Lobby', countdown: 'Countdown', decorate: 'Decorating', locked: 'Locked · sharing', voting: 'Voting', results: 'Results', ended: 'Session ended'}[st.phase] || st.phase}</h2></div>
+    <button class="link no-print" type="button" id="adminOut">Sign out of admin</button></div>`;
+  if (st.phase === 'lobby') {
+    // Build the skeleton once; later polls only patch the count, list and Start button,
+    // so the pass-code panel and armed buttons survive the refresh.
+    if (phaseChanged || !$('#adminList')) {
+      adminCodesOpen = false;
+      body.innerHTML = head + `<div class="admin-big"><div class="admin-count" id="adminCount"></div>
+        <button class="btn btn-primary btn-lg" type="button" id="adminStart">Start</button></div>
+        <div class="list" id="adminList"></div>
+        <p class="no-print" style="margin-top:18px"><button class="link" type="button" id="codesToggle">Show pass codes (read-only)</button></p>`;
+      wireAdmin();
+    }
+    $('#adminCount').innerHTML = `<b>${st.count}</b> ${st.count === 1 ? 'player' : 'players'} in the lobby`;
+    const sb = $('#adminStart'); if (sb.textContent !== 'Starting…') sb.disabled = !st.count;
+    const sig = JSON.stringify(st.players);
+    const list = $('#adminList');
+    if (list.dataset.sig !== sig) {
+      list.dataset.sig = sig;
+      list.innerHTML = st.players.length ? st.players.map(p => `<div class="prow">${avatarHTML(p.avatar)}<span class="jn">#${p.join ?? '?'}</span><span class="nm">${esc(p.name)}</span><span class="sc">${esc(p.section)}</span><span class="tm">${esc(fmtTime(p.joined))}</span><button type="button" class="rm no-print" data-rm="${esc(p.join ?? '')}" aria-label="Remove ${esc(p.name)} from this session">×</button></div>`).join('') : '<div class="empty">Nobody has joined yet. Players appear here as they create profiles.</div>';
+      wireRemove();
+    }
+    return;
+  } else if (['countdown', 'decorate', 'locked', 'voting'].includes(st.phase)) {
+    const s = st.endsAt ? (st.endsAt - serverNow()) / 1000 : null;
+    const bp = st.byPhase ? Object.entries(st.byPhase).map(([k, v]) => `<div class="stat"><b>${esc(v)}</b><span>${esc(k)}</span></div>`).join('') : '';
+    body.innerHTML = head + `<div class="stats">
+      <div class="stat"><b>${st.count}</b><span>players</span></div>
+      ${st.phase === 'decorate' || st.phase === 'countdown' ? `<div class="stat"><b id="adminClock">${s !== null ? mmss(s) : '–'}</b><span>time left</span></div>` : ''}
+      ${bp}
+      <div class="stat"><b>${st.shared ?? '–'}</b><span>rooms shared</span></div>
+      <div class="stat"><b>${st.avgQuiz !== null ? st.avgQuiz.toFixed(1) : '–'}</b><span>avg challenges answered</span></div>
+      ${st.phase === 'locked' || st.phase === 'voting' ? `<div class="stat"><b>${st.vf ?? '–'}${st.vt !== null ? ' / ' + st.vt : ''}</b><span>voters finished</span></div>` : ''}
+    </div>
+    <p class="lede">Read-only monitor. Wallets and rooms can't be changed from here.</p>
+    ${st.phase === 'locked' || st.phase === 'voting' ? `<div class="row" style="margin-top:18px"><button class="btn btn-primary btn-lg" type="button" id="adminEndVote">End voting now</button></div>` : ''}`;
+  } else if (st.phase === 'results') {
+    if (!phaseChanged && $('#adminResults')) return;
+    body.innerHTML = head + `<div id="adminResults"></div>`;
+    wireAdmin();
+    loadResults(true, $('#adminResults'));
+    return;
+  } else {
+    body.innerHTML = head + `<div class="empty">The session is closed. Everyone sees "See you next Christmas".</div>`;
+  }
+  wireAdmin();
+}
+function renderAdminResultActions() {
+  const box = $('#adminResultActions'); if (!box) return;
+  box.innerHTML = `<button class="btn btn-pine" type="button" id="adminCsv">Download results</button><button class="btn btn-primary" type="button" id="adminEnd">${adminEndArmed ? 'Tap again to end for everyone' : 'End session'}</button>`;
+  wireAdmin();
+}
+function wireAdmin() {
+  const on = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = fn; };
+  on('adminOut', () => { localStorage.removeItem(ADMIN_KEY); S.admin = false; S.adminSt = null; clearTimeout(S.pollTimer); showLogin(); updateHud(); });
+  on('adminStart', async e => {
+    if (!adminStartArmed) { adminStartArmed = true; e.target.textContent = 'Tap again to start'; setTimeout(() => { adminStartArmed = false; const b = $('#adminStart'); if (b) b.textContent = 'Start'; }, 4000); return; }
+    adminStartArmed = false; e.target.disabled = true; e.target.textContent = 'Starting…';
+    try { await api('POST', '/api/admin/start', undefined, {admin: true}); await adminRefresh(); }
+    catch (x) { toast(x.detail || 'Could not start the game.', true); e.target.disabled = false; e.target.textContent = 'Start'; }
+  });
+  on('adminEndVote', async e => {
+    e.target.disabled = true;
+    try { await api('POST', '/api/admin/end-voting', undefined, {admin: true}); await adminRefresh(); }
+    catch (x) { toast(x.detail || 'Could not end voting.', true); e.target.disabled = false; }
+  });
+  on('adminCsv', async () => {
+    try {
+      const res = await api('GET', '/api/admin/results.csv', undefined, {admin: true, raw: true});
+      const blob = await res.blob(), a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = 'deck-the-room-results.csv'; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    } catch (x) { toast(x.missing ? "The CSV export isn't available yet." : (x.detail || 'Could not download results.'), true); }
+  });
+  on('adminEnd', async e => {
+    if (!adminEndArmed) { adminEndArmed = true; e.target.textContent = 'Tap again to end for everyone'; setTimeout(() => { adminEndArmed = false; const b = $('#adminEnd'); if (b) b.textContent = 'End session'; }, 4000); return; }
+    adminEndArmed = false; e.target.disabled = true;
+    try { await api('POST', '/api/admin/end-session', undefined, {admin: true}); await adminRefresh(); }
+    catch (x) { toast(x.detail || 'Could not end the session.', true); e.target.disabled = false; }
+  });
+  on('codesToggle', async () => {
+    adminCodesOpen = !adminCodesOpen;
+    if (!adminCodesOpen) { const c = $('#codesBox'); if (c) c.remove(); $('#codesToggle').textContent = 'Show pass codes (read-only)'; return; }
+    $('#codesToggle').textContent = 'Hide pass codes';
+    const box = document.createElement('div'); box.className = 'codes'; box.id = 'codesBox'; box.innerHTML = '<div class="spin-load"></div>';
+    $('#adminBody').appendChild(box);
+    try {
+      const r = await api('GET', '/api/admin/codes', undefined, {admin: true});
+      const list = Array.isArray(r) ? r : (r.codes || []);
+      box.innerHTML = `<div class="row"><h3 style="color:var(--ink)">Pass codes from sign-up</h3><span class="spacer"></span><button class="btn btn-ghost no-print" type="button" id="codesCopy">Copy</button><button class="btn btn-ghost no-print" type="button" onclick="window.print()">Print</button></div>
+        <p class="hint">Read-only. Codes come from the sign-up page; the game never creates or changes them.</p>
+        <ol>${list.map(c => `<li><b>${esc(c.pass_code ?? c.code ?? c.pass_key ?? c)}</b>${esc(c.name ?? '')}</li>`).join('')}</ol>`;
+      $('#codesCopy').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(list.map(c => `${c.pass_code ?? c.code ?? c.pass_key ?? c}\t${c.name ?? ''}`).join('\n')).then(() => toast('Pass codes copied')); };
+    } catch (x) { box.innerHTML = `<p>${x.missing ? "The pass-code list isn't available yet." : esc(x.detail || 'Could not load pass codes.')}</p>`; }
+  });
+  wireRemove();
+}
+function wireRemove() {
+  $$('[data-rm]').forEach(b => b.onclick = async () => {
+    const jn = b.dataset.rm; if (!jn) return;
+    if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = '?'; b.setAttribute('aria-label', 'Tap again to remove'); setTimeout(() => { b.dataset.armed = ''; b.textContent = '×'; }, 3000); return; }
+    b.disabled = true;
+    try { await api('POST', '/api/admin/remove', {join_number: +jn}, {admin: true}); await adminRefresh(); }
+    catch (x) { toast(x.missing ? "Removing players isn't available yet." : (x.detail || 'Could not remove that player.'), true); b.disabled = false; }
+  });
+}
+
+/* ---------------- master clock (display only) ---------------- */
+setInterval(() => {
+  if (S.screen === 'countdown') tickCountdown();
+  if (S.screen === 'challenges') tickQuestion();
+  if (S.admin && S.adminSt) { const c = $('#adminClock'); if (c && S.adminSt.endsAt) c.textContent = mmss((S.adminSt.endsAt - serverNow()) / 1000); }
+  if (S.st && !S.admin) {
+    updateHud();
+    if (S.st.phase === 'decorate') {
+      const s = secsLeft();
+      if (s !== null && s <= 0) {
+        // display hits 00:00: stop local interactions now; the server flips the phase
+        if (S.drag) cancelDrag();
+        if (roomScene) roomScene.classList.add('static');
+        if (S.screen === 'store' || S.screen === 'challenges') refreshAfford();
+      }
+    }
+  }
+}, 250);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+
+/* ---------------- snowfall (whisper level, paused on reduced motion / hidden tab) ---------------- */
+(function snow() {
+  const cv = $('#snow'), ctx = cv.getContext('2d'); let W, H, flakes = [], raf = null;
+  const size = () => { const dpr = Math.min(2, devicePixelRatio || 1); W = cv.width = innerWidth * dpr; H = cv.height = innerHeight * dpr; flakes = Array.from({length: Math.round(Math.min(90, innerWidth / 14))}, () => ({x: Math.random() * W, y: Math.random() * H, r: (Math.random() * 1.8 + .6) * dpr, s: Math.random() * .5 + .25, d: Math.random() * Math.PI * 2})); };
+  const step = () => {
+    ctx.clearRect(0, 0, W, H); ctx.fillStyle = 'rgba(255,255,255,.75)';
+    for (const f of flakes) { f.y += f.s; f.d += .01; f.x += Math.sin(f.d) * .3; if (f.y > H) { f.y = -4; f.x = Math.random() * W; } ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 6.283); ctx.fill(); }
+    raf = requestAnimationFrame(step);
+  };
+  const go = () => { cancelAnimationFrame(raf); raf = null; if (!reduced.matches && !document.hidden) step(); else { ctx.clearRect(0, 0, W, H); } };
+  size(); go();
+  addEventListener('resize', () => { size(); });
+  document.addEventListener('visibilitychange', go);
+  reduced.addEventListener && reduced.addEventListener('change', go);
+})();
+
+/* ---------------- boot ---------------- */
+(async function boot() {
+  if (S.admin) { show('admin'); poll(); return; }
+  if (!localStorage.getItem(TOKEN_KEY)) { show('login'); return; }
+  try { await refresh(); }
+  catch (e) {
+    if (e.status === 401) return; // sessionLost already routed to login
+    if (!S.screen) show('login');
+    $('#loginErr').textContent = e.missing ? "The game server isn't answering yet. Retrying…" : '';
+  }
+  schedulePoll(nextInterval());
+})();
+</script>
+</body>
+</html>
