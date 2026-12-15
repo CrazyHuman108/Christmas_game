@@ -1440,6 +1440,8 @@ def admin_end_session(
     _admin_token(authorization)
     with connect_database() as connection:
         with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_xact_lock(hashtext('deck-the-room-session'))")
+            _require_phase(cursor, {"results", "ended"})
             _clear_session_data(cursor)
             _reset_participant_profiles(cursor)
             cursor.execute(
