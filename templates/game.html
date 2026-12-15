@@ -746,7 +746,7 @@ h3{font-size:22px}
    GET   /api/admin/state           -> {phase, players:[{participant_id?, join_number, display_name, section, avatar_id, joined_at}],
                                         lobby_count, counts_by_phase?, shared_count?, avg_challenges_answered?,
                                         voters_finished?, voters_total?, ends_at?, server_time?}
-   POST  /api/admin/start | /api/admin/end-voting | /api/admin/end-session
+   POST  /api/admin/start | /api/admin/end-voting | /api/admin/end-session | /api/admin/restart
    POST  /api/admin/remove          {join_number}     (removes a lobby participant; pass code untouched)
    GET   /api/admin/codes           -> {codes:[{pass_code, name?}]}   read-only
    GET   /api/admin/results.csv     -> text/csv
@@ -2038,7 +2038,7 @@ async function loadResults(admin, host = $('#resultsBody')) {
 ENTER.ended = () => { localStorage.removeItem(TOKEN_KEY); clearTimeout(S.pollTimer); };
 
 /* ---------------- ADMIN ---------------- */
-let adminStartArmed = false, adminEndArmed = false, adminCodesOpen = false, adminRenderedPhase = null;
+let adminStartArmed = false, adminEndArmed = false, adminRestartArmed = false, adminCodesOpen = false, adminRenderedPhase = null;
 ENTER.admin = () => { adminRenderedPhase = null; $('#adminBody').innerHTML = '<div class="spin-load" aria-label="Loading"></div>'; };
 async function adminRefresh() {
   let r;
@@ -2111,7 +2111,8 @@ function renderAdmin() {
     loadResults(true, $('#adminResults'));
     return;
   } else {
-    body.innerHTML = head + `<div class="empty">The session is closed. Everyone sees "See you next Christmas".</div>`;
+    body.innerHTML = head + `<div class="empty">The session is closed. Everyone sees "See you next Christmas".</div>
+      <div class="row" style="margin-top:18px"><button class="btn btn-primary btn-lg" type="button" id="adminRestart">Restart game</button></div>`;
   }
   wireAdmin();
 }
@@ -2147,6 +2148,12 @@ function wireAdmin() {
     adminEndArmed = false; e.target.disabled = true;
     try { await api('POST', '/api/admin/end-session', undefined, {admin: true}); await adminRefresh(); }
     catch (x) { toast(x.detail || 'Could not end the session.', true); e.target.disabled = false; }
+  });
+  on('adminRestart', async e => {
+    if (!adminRestartArmed) { adminRestartArmed = true; e.target.textContent = 'Tap again to restart'; setTimeout(() => { adminRestartArmed = false; const b = $('#adminRestart'); if (b) b.textContent = 'Restart game'; }, 4000); return; }
+    adminRestartArmed = false; e.target.disabled = true;
+    try { await api('POST', '/api/admin/restart', undefined, {admin: true}); await adminRefresh(); }
+    catch (x) { toast(x.detail || 'Could not restart the game.', true); e.target.disabled = false; }
   });
   on('codesToggle', async () => {
     adminCodesOpen = !adminCodesOpen;

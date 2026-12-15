@@ -1436,6 +1436,25 @@ def admin_end_session(
     return {"ended": True}
 
 
+@router.post("/admin/restart")
+def admin_restart(
+    authorization: str | None = Header(default=None, alias="Authorization"),
+) -> dict[str, bool]:
+    _admin_token(authorization)
+    with connect_database() as connection:
+        with connection.cursor() as cursor:
+            _require_phase(cursor, {"ended"})
+            cursor.execute(
+                """
+                UPDATE public.game_state
+                SET phase = 'lobby', started_at = NULL,
+                    countdown_ends_at = NULL, voting_ended_at = NULL
+                WHERE id = 1
+                """
+            )
+    return {"restarted": True}
+
+
 @router.post("/admin/remove")
 def admin_remove_player(
     request: AdminRemoveRequest,
