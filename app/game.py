@@ -342,6 +342,17 @@ def _clear_session_data(cursor: Any) -> None:
     )
 
 
+def _reset_participant_profiles(cursor: Any) -> None:
+    cursor.execute(
+        """
+        UPDATE public.participants_info
+        SET display_name = NULL, section = NULL, avatar_id = NULL,
+            join_number = NULL, wallet = NULL, session_token_hash = NULL,
+            created_profile = FALSE, joined_at = NULL, shared = FALSE
+        """
+    )
+
+
 def _layout(cursor: Any, room_id: uuid.UUID) -> list[dict[str, Any]]:
     cursor.execute(
         """
@@ -1430,12 +1441,9 @@ def admin_end_session(
     with connect_database() as connection:
         with connection.cursor() as cursor:
             _clear_session_data(cursor)
+            _reset_participant_profiles(cursor)
             cursor.execute(
                 """
-                UPDATE public.participants_info
-                SET display_name = NULL, section = NULL, avatar_id = NULL,
-                    join_number = NULL, wallet = NULL, session_token_hash = NULL,
-                    created_profile = FALSE, joined_at = NULL, shared = FALSE;
                 UPDATE public.game_state
                 SET phase = 'ended', started_at = NULL,
                     countdown_ends_at = NULL, voting_ended_at = NULL
@@ -1454,6 +1462,7 @@ def admin_restart(
         with connection.cursor() as cursor:
             _require_phase(cursor, {"ended"})
             _clear_session_data(cursor)
+            _reset_participant_profiles(cursor)
             cursor.execute(
                 """
                 UPDATE public.game_state
