@@ -1347,6 +1347,15 @@ def admin_start(
                 raise HTTPException(status_code=409, detail="The game has already started.")
             cursor.execute(
                 """
+                DELETE FROM public.votes;
+                DELETE FROM public.inventory_items;
+                DELETE FROM public.rooms;
+                DELETE FROM public.challenge_attempts;
+                DELETE FROM public.game_purchase_keys;
+                """
+            )
+            cursor.execute(
+                """
                 SELECT participant_id, join_number
                 FROM public.participants_info
                 WHERE joined_at IS NOT NULL AND created_profile = TRUE
@@ -1446,6 +1455,11 @@ def admin_restart(
             _require_phase(cursor, {"ended"})
             cursor.execute(
                 """
+                DELETE FROM public.votes;
+                DELETE FROM public.inventory_items;
+                DELETE FROM public.rooms;
+                DELETE FROM public.challenge_attempts;
+                DELETE FROM public.game_purchase_keys;
                 UPDATE public.game_state
                 SET phase = 'lobby', started_at = NULL,
                     countdown_ends_at = NULL, voting_ended_at = NULL
