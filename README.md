@@ -16,8 +16,9 @@ Copy the example environment file and fill in your secrets:
 cp .env.example .env
 ```
 
-Use the Supabase **Session pooler** URL in `DATABASE_URL`. Never commit `.env`.
-For local development, `LOCAL_DATABASE_URL=postgresql:///participants` allows the app to start when the Supabase host is unreachable. Remove that variable in production so failures remain visible.
+The app uses the PostgreSQL database on this Ubuntu machine only. `LOCAL_DATABASE_URL` defaults to `postgresql:///participants`, which uses the local PostgreSQL socket and the Ubuntu account running the app. It does not read Supabase credentials or remote `DATABASE_URL` settings. Never commit `.env`.
+
+Ensure PostgreSQL listens only on localhost and keep port `5432` closed to the internet. The database must not be included in the website tunnel.
 
 ## Run
 
@@ -33,12 +34,18 @@ The application is available at:
 
 The server creates and extends the PostgreSQL tables automatically at startup. Existing signup records remain the source of truth for five-digit passkeys; the game never generates or edits them.
 
-## Production
+## Hosting through a web tunnel
 
-Run Uvicorn behind a TLS-enabled reverse proxy:
+The app binds to `127.0.0.1:8000` by default. Start it on the Ubuntu machine:
 
 ```bash
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1
+python -m app.main
 ```
 
-Use one worker because the game state is coordinated through PostgreSQL and the application uses a single process for startup initialization. Keep `DATABASE_URL`, `ADMIN_PASSWORD`, `ADMIN_SESSION_SECRET`, and SMTP credentials in the deployment environment rather than source control.
+Then tunnel only the web port, for example with Cloudflare Tunnel:
+
+```bash
+cloudflared tunnel --url http://127.0.0.1:8000
+```
+
+Share the HTTPS URL printed by the tunnel. Do not tunnel or forward PostgreSQL port `5432`. Keep `ADMIN_PASSWORD`, `ADMIN_SESSION_SECRET`, and SMTP credentials private in `.env`. Use one Uvicorn worker because the game uses a single-process startup initializer.
