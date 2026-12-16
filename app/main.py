@@ -75,6 +75,15 @@ def initialize_database() -> None:
         with connection.cursor() as cursor:
             cursor.execute(
                 """
+                CREATE TABLE IF NOT EXISTS public.participants_info (
+                    name VARCHAR,
+                    email VARCHAR PRIMARY KEY,
+                    pass_key SMALLINT
+                )
+                """
+            )
+            cursor.execute(
+                """
                 CREATE UNIQUE INDEX IF NOT EXISTS participants_info_pass_key_key
                 ON public.participants_info (pass_key)
                 WHERE pass_key IS NOT NULL

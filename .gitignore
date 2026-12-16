@@ -1,6 +1,7 @@
 .env
 .env.*
 !.env.example
+/Secrets.txt
 .venv/
 __pycache__/
 *.py[cod]
