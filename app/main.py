@@ -1,15 +1,15 @@
 import hashlib
 import hmac
-import json
 import logging
 import os
 import re
 import secrets
+import smtplib
+import ssl
 from contextlib import asynccontextmanager
 from datetime import datetime
+from email.message import EmailMessage
 from pathlib import Path
-from urllib.error import HTTPError
-from urllib.request import Request, urlopen
 
 import uvicorn
 import psycopg2
@@ -36,7 +36,6 @@ RECOVERY_MAX_ATTEMPTS = 5
 RECOVERY_MAX_REQUESTS_PER_HOUR = 5
 RECOVERY_MIN_REQUEST_INTERVAL_SECONDS = 60
 RECOVERY_SCRYPT_N = 2**14
-BREVO_EMAIL_API_URL = "https://api.brevo.com/v3/smtp/email"
 EMAIL_PATTERN = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$")
 logger = logging.getLogger(__name__)
 
@@ -229,49 +228,44 @@ def create_recovery_challenge(email: str) -> tuple[int | None, str | None]:
     return challenge_id, code
 
 
-def email_configuration() -> tuple[str, str]:
-    sender = os.getenv("SMTP_FROM", "").strip()
-    api_key = os.getenv("BREVO_API_KEY", "").strip()
-    if not sender or not api_key:
-        raise RuntimeError("BREVO_API_KEY and SMTP_FROM must be configured.")
-    return sender, api_key
+def email_configuration() -> tuple[str, int, str, str | None, str | None, bool]:
+    host = os.getenv("SMTP_HOST", "smtp.gmail.com").strip()
+    username = os.getenv("SMTP_USERNAME") or None
+    sender = (os.getenv("SMTP_FROM") or username or "").strip()
+    password = os.getenv("SMTP_PASSWORD") or os.getenv("my_app_password") or None
+    if not username or not sender or not password:
+        raise RuntimeError("Email delivery is not configured.")
+    if bool(username) != bool(password):
+        raise RuntimeError("SMTP_USERNAME and SMTP_PASSWORD must be configured together.")
+    port = int(os.getenv("SMTP_PORT", "587"))
+    use_ssl = os.getenv("SMTP_USE_SSL", "").lower() in {"1", "true", "yes"}
+    return host, port, sender, username, password, use_ssl
 
 
 def send_recovery_code(email: str, code: str) -> None:
-    sender, api_key = email_configuration()
-    message = (
+    host, port, sender, username, password, use_ssl = email_configuration()
+    message = EmailMessage()
+    message["Subject"] = "Your Christmas Game passkey recovery code"
+    message["From"] = sender
+    message["To"] = email
+    message.set_content(
         f"Your Christmas Game passkey recovery code is: {code}\n\n"
         f"This code expires in {RECOVERY_CODE_TTL_MINUTES} minutes and can be used once. "
         "If you did not request it, you can ignore this email."
     )
-    request = Request(
-        BREVO_EMAIL_API_URL,
-        data=json.dumps(
-            {
-                "sender": {"name": "Christmas Game", "email": sender},
-                "to": [{"email": email}],
-                "subject": "Your Christmas Game passkey recovery code",
-                "textContent": message,
-            }
-        ).encode("utf-8"),
-        headers={
-            "accept": "application/json",
-            "api-key": api_key,
-            "content-type": "application/json",
-        },
-        method="POST",
-    )
-    try:
-        with urlopen(request, timeout=10) as response:
-            if not 200 <= response.status < 300:
-                raise RuntimeError(
-                    f"Brevo rejected the recovery email with HTTP {response.status}."
-                )
-            response.read()
-    except HTTPError as exc:
-        raise RuntimeError(
-            f"Brevo rejected the recovery email with HTTP {exc.code}."
-        ) from exc
+
+    context = ssl.create_default_context()
+    if use_ssl:
+        with smtplib.SMTP_SSL(host, port, timeout=10, context=context) as server:
+            if username and password:
+                server.login(username, password)
+            server.send_message(message)
+    else:
+        with smtplib.SMTP(host, port, timeout=10) as server:
+            server.starttls(context=context)
+            if username and password:
+                server.login(username, password)
+            server.send_message(message)
 
 
 def invalidate_recovery_challenge(challenge_id: int) -> None:
@@ -429,7 +423,7 @@ async def request_passkey_recovery(
     if code is not None and challenge_id is not None:
         try:
             await run_in_threadpool(send_recovery_code, recovery.email, code)
-        except (OSError, RuntimeError, ValueError) as exc:
+        except (OSError, smtplib.SMTPException, RuntimeError, ValueError) as exc:
             logger.exception("Could not send a passkey recovery email.")
             await run_in_threadpool(invalidate_recovery_challenge, challenge_id)
             raise HTTPException(
