@@ -20,6 +20,8 @@ The app uses the PostgreSQL database on this Ubuntu machine only. `LOCAL_DATABAS
 
 Ensure PostgreSQL listens only on localhost and keep port `5432` closed to the internet. The database must not be included in the website tunnel.
 
+Passkey recovery email is sent through Brevo's transactional email API over HTTPS. Set `BREVO_API_KEY` and `SMTP_FROM` to a verified Brevo sender address. Direct Gmail SMTP is not used.
+
 ## Run
 
 ```bash
@@ -48,4 +50,4 @@ Then tunnel only the web port, for example with Cloudflare Tunnel:
 cloudflared tunnel --url http://127.0.0.1:8000
 ```
 
-Share the HTTPS URL printed by the tunnel. Do not tunnel or forward PostgreSQL port `5432`. Keep `ADMIN_PASSWORD`, `ADMIN_SESSION_SECRET`, and SMTP credentials private in `.env`. Use one Uvicorn worker because the game uses a single-process startup initializer.
+Share the HTTPS URL printed by the tunnel. Do not tunnel or forward PostgreSQL port `5432`. Keep `ADMIN_PASSWORD`, `ADMIN_SESSION_SECRET`, and `BREVO_API_KEY` private in `.env`. Use one Uvicorn worker because the game uses a single-process startup initializer.
